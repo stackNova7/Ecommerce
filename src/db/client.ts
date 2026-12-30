@@ -1,6 +1,7 @@
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Client } from 'pg';
 
+/** A connection, or a transaction on one. */
 export type Db = NodePgDatabase;
 
 /** Opens one connection for one piece of work, then closes it. Hyperdrive makes this cheap online. */

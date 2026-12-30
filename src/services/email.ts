@@ -13,7 +13,9 @@ export type Email = { to: string; subject: string; text: string };
 
 export async function sendEmail(settings: EmailSettings, db: Db, email: Email): Promise<void> {
   if (settings.APP_ENV === 'local') {
-    await db.insert(devEmails).values({ recipient: email.to, subject: email.subject, body: email.text });
+    await db
+      .insert(devEmails)
+      .values({ recipient: email.to, subject: email.subject, body: email.text, createdAt: new Date() });
     return;
   }
   if (settings.APP_ENV === 'test') {
@@ -25,6 +27,7 @@ export async function sendEmail(settings: EmailSettings, db: Db, email: Email): 
 
   const response = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
+    signal: AbortSignal.timeout(8000),
     headers: {
       'api-key': settings.BREVO_API_KEY,
       'content-type': 'application/json',

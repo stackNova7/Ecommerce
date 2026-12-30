@@ -1,9 +1,10 @@
+import { sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { createLogin } from '../auth/login.ts';
 import { withDb } from '../db/client.ts';
 import { useLimit } from '../db/queries/limits.ts';
-import { isDuplicate, logError } from '../services/log.ts';
+import { logError } from '../services/log.ts';
 import { isPerson } from '../services/person-check.ts';
 import { problem } from './errors.ts';
 import type { ApiEnv } from './types.ts';
@@ -44,16 +45,15 @@ login.post('/code', async (c) => {
     if (!byEmail.allowed) return problem(c, 429, 'tooManyCodes', { minutes: byEmail.retryMinutes });
 
     let sent = true;
-    const auth = createLogin(db, c.env, (error) => {
-      sent = false;
-      logError('Login email failed', error);
-    });
-    try {
+    await db.transaction(async (tx) => {
+      // One at a time for each email, so after a double press the newest email holds the code that works.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`login-code:${email}`}))`);
+      const auth = createLogin(tx, c.env, (error) => {
+        sent = false;
+        logError('Login email failed', error);
+      });
       await auth.api.sendVerificationOTP({ body: { email, type: 'sign-in' } });
-    } catch (error) {
-      // A double press: the other request for this email has just made and sent the code.
-      if (!isDuplicate(error)) throw error;
-    }
+    });
     return sent ? c.json({ sent: true }) : problem(c, 502, 'emailNotSent');
   });
 });

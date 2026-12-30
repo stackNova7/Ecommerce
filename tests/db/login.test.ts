@@ -131,10 +131,8 @@ describe('limits', () => {
     );
     expect(answers.filter((answer) => answer.status === 200)).toHaveLength(5);
     expect(answers.filter((answer) => answer.status === 429)).toHaveLength(4);
-    // Requests in the same instant can share one email, but there are never more than five.
     const { rows } = await owner.query('select count(*)::int as sent from dev_emails');
-    expect(rows[0].sent).toBeGreaterThan(0);
-    expect(rows[0].sent).toBeLessThanOrEqual(5);
+    expect(rows[0].sent).toBe(5);
     // The newest code works, whichever request sent it.
     expect(await signedInWithNewestCode()).toBe(true);
 
