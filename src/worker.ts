@@ -1,0 +1,26 @@
+import { cf } from '@astrojs/cloudflare/hono';
+import { middleware, pages } from 'astro/hono';
+import { Hono, type MiddlewareHandler } from 'hono';
+import { api } from './api/index.ts';
+import type { ApiEnv } from './api/types.ts';
+
+const app = new Hono<ApiEnv>();
+
+app.use(async (c, next) => {
+  await next();
+  c.header('x-content-type-options', 'nosniff');
+  c.header('x-frame-options', 'DENY');
+  c.header('referrer-policy', 'strict-origin-when-cross-origin');
+  c.header('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+  // The test copy must never appear in search results.
+  if (c.env.APP_ENV !== 'live') c.header('x-robots-tag', 'noindex, nofollow');
+});
+
+app.route('/api', api);
+
+// The adapter types its settings from cloudflare.config.ts; ours are the same values, named by hand.
+app.use(cf() as unknown as MiddlewareHandler<ApiEnv>);
+app.use(middleware());
+app.use(pages());
+
+export default app;

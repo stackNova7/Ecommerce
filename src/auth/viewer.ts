@@ -1,0 +1,35 @@
+import { eq } from 'drizzle-orm';
+import type { Db } from '../db/client.ts';
+import { staffRoles } from '../db/schema.ts';
+import { createLogin, type LoginSettings } from './login.ts';
+
+export type StaffRole = 'owner' | 'packer' | 'support';
+export type Viewer = { id: string; email: string; role: StaffRole | null; signedInAt: Date };
+
+const staffHours = 12;
+
+/** Who is making this request, or null when nobody is signed in. */
+export async function findViewer(db: Db, settings: LoginSettings, headers: Headers): Promise<Viewer | null> {
+  if (!headers.get('cookie')?.includes('zuno.session_token')) return null;
+  const session = await createLogin(db, settings).api.getSession({ headers });
+  if (!session) return null;
+  const [staff] = await db
+    .select({ role: staffRoles.role })
+    .from(staffRoles)
+    .where(eq(staffRoles.userId, session.user.id));
+  return {
+    id: session.user.id,
+    email: session.user.email,
+    role: staff?.role ?? null,
+    signedInAt: new Date(session.session.createdAt),
+  };
+}
+
+export type StaffAccess = 'allowed' | 'sign_in' | 'sign_in_again' | 'not_staff';
+
+/** Staff can see customer data, so their sign-in lasts 12 hours instead of 30 days. */
+export function staffAccess(viewer: Viewer | null, now = new Date()): StaffAccess {
+  if (!viewer) return 'sign_in';
+  if (!viewer.role) return 'not_staff';
+  return now.getTime() - viewer.signedInAt.getTime() < staffHours * 3_600_000 ? 'allowed' : 'sign_in_again';
+}
