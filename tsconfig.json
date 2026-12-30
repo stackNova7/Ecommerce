@@ -1,0 +1,12 @@
+{
+  "extends": "astro/tsconfigs/strictest",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    "exactOptionalPropertyTypes": false
+  },
+  "include": [".astro/types.d.ts", ".cloudflare/types/index.d.ts", "**/*"],
+  "exclude": ["dist", ".cloudflare/state", "docs"]
+}

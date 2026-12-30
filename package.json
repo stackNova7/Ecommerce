@@ -1,0 +1,53 @@
+{
+  "name": "zuno",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "ZUNO, a general store for India",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "cf workers types --quiet && astro check && prettier --check .",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "test:browser": "playwright test",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose stop",
+    "db:generate": "drizzle-kit generate",
+    "setup": "docker compose up -d --wait && node scripts/setup.ts",
+    "db:migrate": "node scripts/migrate.ts",
+    "db:seed": "node scripts/seed.ts",
+    "staff": "node scripts/staff.ts"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "15.0.1",
+    "@astrojs/react": "7.1.11",
+    "@fontsource-variable/anek-latin": "6.0.2",
+    "astro": "7.5.5",
+    "better-auth": "1.7.32",
+    "drizzle-orm": "0.45.4",
+    "hono": "5.0.7",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "cf": "1.4.0",
+    "drizzle-kit": "0.31.11",
+    "prettier": "3.10.3",
+    "prettier-plugin-astro": "1.1.2",
+    "typescript": "6.0.3",
+    "vitest": "4.1.12"
+  }
+}

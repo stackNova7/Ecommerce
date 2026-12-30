@@ -1,0 +1,7 @@
+# Copy to .dev.vars, or run "npm run setup" to make one.
+AUTH_SECRET=
+
+# Test and live sites only. Leave out on a laptop.
+# BREVO_API_KEY=
+# EMAIL_FROM=
+# TEST_EMAILS=
