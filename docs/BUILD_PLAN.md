@@ -1,0 +1,427 @@
+# Build plan
+
+How the store in [PLAN.md](PLAN.md) gets built: order of work, database, payments, tests, and what the owner has to set up. PLAN.md says what the store does and why.
+
+Facts about outside services were checked on 31 December 2026. Sources are at the end.
+
+## 1. Order of work
+
+The working store comes first and the final design comes after it. Stages 1 to 4 are the main part.
+
+| Stage | Result | Depends on |
+|---|---|---|
+| 1. Foundation | One product page live on the free host, login working | Cloudflare, Supabase and Brevo accounts |
+| 2. Catalogue | Owner adds products, shoppers find them | Cloudinary account |
+| 3. Cart and checkout | Test orders can be placed and paid | Razorpay account in test mode |
+| 4. Orders | An order runs from purchase to delivery, return and refund | Stage 3 |
+| 5. Final design | The owner's design replaces the temporary look | The design |
+| 6. Launch readiness | Hindi, policies, security, backups, live payments | Business details, domain |
+| 7. Extras | 60-day reviews, shared cart, My things, Shiprocket | Real orders |
+
+Each stage ends with something to open and try. The next stage starts only after the owner says yes.
+
+### Keeping the design replaceable
+
+Until stage 5 the store uses a plain version of the dark preview in `ui-preview.html`. These rules let the design change without touching how the store works:
+
+1. Colours, fonts, spacing and corner sizes live in one file, `src/styles/theme.css`.
+2. Buttons, fields, cards and dialogs live in `src/components/ui/`. Pages use those and never style their own.
+3. Prices, stock, orders and refunds are worked out in `src/domain/`, which contains no screen code.
+4. All wording lives in `src/i18n/en.json` and `hi.json`.
+5. Automatic tests find things by their label ("Add to cart"), never by position or style, so they keep working after the redesign.
+
+**The design can arrive as** a Figma link, images, or a link to a site with the right feel. The most useful screens are home, shop, product, cart, checkout, order page and admin orders, each for phone and laptop.
+
+## 2. Decisions needed
+
+Work can start with the defaults. They are settings, so changing one later does not need a rebuild.
+
+| Question | Default until answered |
+|---|---|
+| Store name | "Seedha", a placeholder |
+| Home state (delivery stays inside it until GST registration) | Karnataka, from the sample pincodes |
+| Delivery charge | ₹49 near, ₹69 for the rest of the state, once per order |
+| Cash on delivery | On, ₹30 extra, orders up to ₹10,000 |
+| Return window | 7 days after delivery |
+| Refund due date | Sent within 2 working days after the returned item passes its check. The bank may take 5 to 7 more |
+| Unconfirmed cash orders | Cancelled after 48 hours |
+| Low-stock warning | 5 pieces |
+
+## 3. How the parts fit
+
+```
+Browser
+  |-- static files (free, unlimited): admin, checkout, account, images, scripts
+  |-- Cloudflare Worker
+        |-- store pages  (Astro)
+        |-- /api/*       (Hono)
+        |-- timed jobs   (every minute, and once a night)
+              |-- cached connection -----> Postgres: catalogue pages
+              |-- uncached connection ---> Postgres: stock, cart, orders, login
+              |-- Razorpay, Brevo, Cloudinary
+```
+
+**Two database connections.** Cloudflare's connection service, Hyperdrive, remembers read results for 60 seconds by default. That suits a product page and is dangerous for stock and payments. Catalogue pages use the cached connection. Everything else uses a second one with caching off.
+
+**The 10 ms processor limit.** Waiting for the database does not count, only computing does. So:
+
+- Admin, checkout and account are static files that call the API.
+- Product pages are the same for every visitor. The browser adds the delivery charge for the shopper's pincode, so pages can be cached.
+- Photos upload from the browser straight to Cloudinary, with a signature from the server.
+- Spreadsheets are read in the browser and sent in batches of 50 rows.
+- Invoices are print-ready pages that the browser saves as PDF.
+- Timed jobs do a few items per run.
+
+### Versions
+
+| Tool | Version | Note |
+|---|---|---|
+| Node.js | 26 LTS | Node 25, installed on the owner's laptop, no longer gets updates and the test tool does not support it |
+| TypeScript | 6.0 | Astro's checker does not accept version 7 yet |
+| Astro / Cloudflare adapter | 7.5 / 15 | |
+| React, Hono | 19, 5 | |
+| Drizzle ORM, Better Auth | 0.45, 1.7 | |
+| Vitest, Playwright | 5, 1.66 | |
+| Postgres on the laptop | Docker, same main version as Supabase | |
+
+Exact versions are locked in the project.
+
+### Folders
+
+```
+src/
+  pages/        store pages
+  app/          admin, checkout and account screens (React)
+  components/   ui/ and shared pieces
+  styles/       theme.css
+  api/          one file per group of routes
+  domain/       price, stock, order, refund and coupon rules
+  db/           tables, queries, migrations
+  services/     razorpay, brevo, cloudinary, each with a fake version for tests
+  jobs/         timed work
+  i18n/         en.json, hi.json
+tests/          unit, database, browser
+docs/
+```
+
+### Three copies of the store
+
+| Copy | Database | Payments | Email |
+|---|---|---|---|
+| Laptop | Docker | Fake, or Razorpay test | Shown on screen, not sent |
+| Test site | Supabase project 1 | Razorpay test | Real, to approved addresses only |
+| Live site, from stage 6 | Supabase project 2 | Razorpay live | Real |
+
+Supabase's free plan allows two projects, which covers this exactly. The test site hides from search engines and says that orders are not real.
+
+## 4. Database
+
+Money is a whole number of paise. Times are stored in UTC and shown in Indian time. Each table also has an id and created/updated times.
+
+### Catalogue and stock
+
+| Table | Main fields |
+|---|---|
+| sellers | name, legal name, address, state, GSTIN (empty for now) |
+| categories | parent, slug, name in English and Hindi, order |
+| category_attributes | category, key, label, type, unit, choices, usable as filter |
+| products | seller, category, slug, names, descriptions, attributes, country of origin, HSN code, GST rate, returnable, status (draft, live, archived), search text |
+| variants | product, SKU (unique), options such as size and colour, price, MRP, weight |
+| images | product, variant, Cloudinary id, description, order |
+| price_history | variant, price, from, until |
+| stock | variant, on hand, reserved. The database refuses reserved above on hand, or below zero |
+| stock_movements | variant, change, reason, order, who |
+| stock_reservations | order, variant, quantity, expires, status |
+| stock_alerts | variant, email, sent |
+
+### People and buying
+
+| Table | Main fields |
+|---|---|
+| users, sessions, accounts, verifications | Managed by Better Auth |
+| staff_roles | user, role (owner, packer, support) |
+| addresses | user, name, phone, lines, city, state, pincode |
+| consents | user or email, purpose, wording shown, given, withdrawn |
+| wishlist_items | user, product |
+| carts, cart_items | user or browser token (stored hashed), pincode, coupon; variant, quantity |
+| coupons, coupon_uses | code, type, value, minimum, cap, dates, limits; order, user |
+| orders | number, customer, email, phone, status, payment method, item total, discount, delivery, cash fee, total, address copy, request key (unique) |
+| order_items | name, options, price, discount share, tax rate and HSN copy, quantity, returned quantity |
+| order_events | order, what happened, who, when |
+
+### Money, delivery and running the store
+
+| Table | Main fields |
+|---|---|
+| payments | order, Razorpay order id and payment id (both unique), amount, status, method, error |
+| payment_events | Razorpay event id (unique), type, content, processed |
+| refunds | order, return, amount, method, status, due date, Razorpay refund id, bank reference |
+| invoices, credit_notes | number, order, type, full copy of what was printed |
+| counters | next order and invoice number for each financial year |
+| delivery_zones, delivery_prefixes | charge, days, cash allowed; pincode beginning → zone |
+| shipments | order, courier, tracking number, status, dates |
+| packing_photos | order, kind (open, sealed), Cloudinary id |
+| returns, return_items | order, reason, status, photos; item, quantity, condition |
+| reviews | product, order item, rating, text, status |
+| complaints | number, order, text, acknowledge by, resolve by |
+| jobs | type, content, run at, attempts, last error, unique key |
+| audit_log | who, what, before, after |
+| settings | name, value |
+
+Shared cart, 60-day review and warranty tables are added in stage 7.
+
+**Closing Supabase's side door.** Supabase can expose tables through its own public web API. That API is switched off, row security is on for every table with no public rules, and the store connects with a role that can only do what it needs.
+
+## 5. Money rules
+
+1. The server always works out the total. The browser sends only product, quantity, pincode and coupon.
+2. Total = items − coupon + one delivery charge + cash fee if chosen.
+3. A product page shows the price with delivery for buying that item alone. The cart charges delivery once.
+4. A coupon applies to items only and is split across them in proportion. Leftover paise go to the largest lines, so the parts always add up.
+5. A return refunds what was paid for that item after its coupon share. Delivery and cash fee are refunded when the store is at fault, or when the whole order is cancelled before dispatch.
+6. No refund can exceed what was paid minus what was already refunded.
+7. "Lowest price in 30 days" comes from price_history and appears next to every discount.
+
+**GST wording is a switch.** A seller without GST registration may not collect tax. Until a GSTIN is entered, the store says "Price", with no GST line, and issues a plain invoice. After that it says "GST included" and issues a tax invoice. The preview's "GST included" label is only right after registration. An accountant should confirm both formats before launch.
+
+## 6. Order, payment and refund flow
+
+### Statuses
+
+```
+Online:  awaiting payment → confirmed → packed → shipped → delivered
+              └→ expired
+
+Cash:    awaiting confirmation → confirmed → packed → shipped → delivered
+              └→ cancelled                                 └→ came back undelivered
+
+Before "shipped", any order can be cancelled.
+
+Return:  requested → approved → picked up → being checked → refund due → refunded
+              └→ rejected                         └→ rejected, sent back
+```
+
+Only listed moves are allowed. Every move writes an order_events row in the same step.
+
+### Placing an online order
+
+1. The browser sends the cart and a one-time request key. Pressing the button twice creates one order.
+2. In one database transaction: read prices, reserve stock, create the order.
+3. Ask Razorpay to create its order. If that fails, the stock is released and the shopper can retry.
+4. The shopper pays in Razorpay's window.
+5. The browser returns a signed result. The server checks the signature, the amount and the order.
+6. Razorpay also notifies the server directly. The server checks the signature on the untouched message, saves it, answers within 5 seconds and then processes it.
+7. Whichever arrives first confirms the order. The second changes nothing.
+
+### When things go wrong
+
+| Problem | What the store does |
+|---|---|
+| Browser closes after payment | Razorpay's notification confirms the order |
+| Notification is late or lost | A job asks Razorpay about every unpaid order after 5 minutes and again before it expires |
+| Same notification arrives twice | The unique event id stops it. The order status check also stops it, because a manual resend carries a new id |
+| Notifications arrive in the wrong order | A paid order can never go back to unpaid |
+| Two people buy the last piece | The database lets one reserve it. The other sees "just sold out" before paying |
+| Payment arrives after the 15-minute hold | Stock is reserved again if available, otherwise a full refund starts automatically |
+| Paid amount does not match | The order is held and the owner is alerted |
+| Refund fails at Razorpay | It returns to the owner's queue with its due date unchanged |
+| Razorpay switches off notifications after 24 hours of failures | The 5-minute job still confirms orders, and the owner gets an email |
+
+### Refunds
+
+- **Paid online:** sent through Razorpay to the original method. Razorpay says 5 to 7 working days. The order page shows the date it must be sent, the expected arrival and the bank reference.
+- **Cash on delivery:** Razorpay cannot return money it never received. The customer gives a UPI ID, the owner pays it from their own UPI app and types in the reference. The UPI ID is stored encrypted and deleted 30 days later.
+
+## 7. Timed jobs
+
+Work that must not be lost, such as an email or a refund, is saved in the jobs table together with the order change that caused it. A failed job retries with longer gaps. After 8 failures it appears in admin.
+
+| When | Job |
+|---|---|
+| Every minute | Release expired stock, run waiting jobs |
+| Every 5 minutes | Ask Razorpay about unpaid orders |
+| Every hour | Cash-order reminders, refunds near their due date, complaints near their deadline |
+| Every night | Close old carts, delete expired codes and UPI IDs, low-stock email, compare the day's payments with Razorpay |
+
+The free plan allows 5 timers per account. This uses 2, and the code decides what is due.
+
+**Email limit.** Brevo's free plan sends 300 a day. Login codes and order confirmations go first, and 100 a day are kept for login codes. Other emails wait for the next day if needed.
+
+## 8. API
+
+| Group | Routes | Who |
+|---|---|---|
+| Catalogue | products, product, categories, search, delivery check by pincode | Everyone |
+| Cart | read, add, change, remove, coupon | Browser token or user |
+| Login | send code, check code, Google, log out | Everyone, rate limited |
+| Checkout | quote, place order, payment result | Everyone, Turnstile |
+| Razorpay | notifications | Razorpay, by signature |
+| Orders | list, read, cancel, start return, confirm cash order, invoice | Owner of the order, or a guest with an emailed code |
+| Account | addresses, wishlist, export data, delete account | User |
+| Complaints | create, read | Customer |
+| Admin | products, stock, orders, packing photos, shipments, returns, refunds, coupons, delivery zones, customers, reports, staff, settings, log | Staff, by role |
+
+Every input is checked against a Zod schema. Errors return a short code and a message written for the shopper.
+
+| Role | Can do |
+|---|---|
+| Owner | Everything |
+| Packer | See orders to pack, add photos, mark packed and shipped. No refunds, prices or customer lists |
+| Support | Read orders, handle returns and complaints. Cannot send refunds or change prices |
+
+## 9. Stages in detail
+
+### Stage 1: Foundation
+
+- [ ] Project setup, formatting, type checks, tests on every push
+- [ ] Catalogue, stock and user tables, with sample products
+- [ ] Theme file, basic components, page frame
+- [ ] Product page read from the database, with pincode and final price
+- [ ] Login by email code, owner role, an admin page only staff can open
+- [ ] Test site online
+
+**Done when:** the test site shows a product from Supabase, a non-staff user cannot open admin, and 500 page loads stay under 10 ms of processor time. If they do not, product pages are built ahead as static files and refreshed when a product changes.
+
+### Stage 2: Catalogue
+
+- [ ] Categories with their own filters, plus country of origin
+- [ ] Admin: add and edit products, options, stock, photos; spreadsheet upload with a list of row errors
+- [ ] Shop page: filters, sorting, pages of results
+- [ ] Search that forgives spelling mistakes
+- [ ] Price history chart and 30-day lowest price
+- [ ] Wishlist, back-in-stock email, Google login, "chat on WhatsApp" link
+
+**Done when:** the owner adds a product with two options and photos from a phone and finds it by search, and a 200-row spreadsheet imports correctly.
+
+### Stage 3: Cart and checkout
+
+- [ ] Cart for guests and users, merged at login
+- [ ] Delivery zones by pincode with an admin screen, home-state limit, saved addresses
+- [ ] Coupons
+- [ ] Checkout, Razorpay test payments, notifications, unpaid-order check
+- [ ] Cash on delivery with an email link to confirm or switch to UPI
+- [ ] Order confirmation email and invoice page
+
+**Done when:** every row in "When things go wrong" has a passing test, except refund failure, which belongs to stage 4.
+
+### Stage 4: Orders
+
+- [ ] Admin order queue: pack, photograph, print label, dispatch
+- [ ] Customer order page with tracking and packing photos, for guests too
+- [ ] Cancel, return, inspection, refund with due date
+- [ ] Manual UPI refunds for cash orders
+- [ ] Undelivered cash orders back into stock
+- [ ] Complaints with deadlines
+- [ ] Reviews from verified buyers, and return facts on the product page once there are enough orders
+- [ ] Customers, staff roles, reports and the change log
+
+**Done when:** one online order and one cash order each go from purchase to refund through the screens only, and stock and money add up at the end.
+
+### Stage 5: Final design
+
+- [ ] Agree screens from the owner's design
+- [ ] Replace theme and components, then adjust each page
+- [ ] Compare each screen with the design on phone and laptop
+
+**Done when:** the owner approves every screen and all earlier tests still pass.
+
+### Stage 6: Launch readiness
+
+- [ ] Hindi for all buttons and messages, read by a Hindi speaker
+- [ ] Policy pages, company and grievance details on every page, dark-pattern self-check
+- [ ] Keyboard, screen reader and contrast checks
+- [ ] Security review; data export and deletion
+- [ ] Nightly encrypted backup, and one full restore
+- [ ] Live database, domain, live Razorpay keys, one small real purchase and refund by the owner
+
+**Done when:** the launch checklist passes and the owner decides to open.
+
+### Stage 7: Extras
+
+60-day reviews, shared cart, My things with warranty reminders, Shiprocket.
+
+## 10. Tests
+
+| Type | Covers |
+|---|---|
+| Rules | Totals, coupon splits, refunds, delivery zones, due dates, allowed status moves. Includes random carts that check the parts always equal the total |
+| Database | 20 buyers competing for the last piece, double-pressed buttons, repeated notifications, staff permissions |
+| Browser | Buy online, buy with cash, cancel, return, add a product. Phone and laptop sizes |
+| Limits | Processor time per page, page weight, database queries per page |
+
+Rule and database tests run on every push. Browser tests run at the end of each stage and before each release. Tests use fake payment, email and photo services, so they never use up the free limits.
+
+## 11. Security
+
+- Login codes are stored hashed, last 5 minutes and allow 3 tries
+- Rate limits on login, coupons, checkout and order lookup. Cloudflare's free rate counter is approximate, so login codes also have an exact limit in the database
+- Staff must log in again after 12 hours, and before a refund or a role change
+- Guests open an order with an emailed code, never with the order number alone
+- Packing photos are private and open through short-lived links
+- Secret keys are typed by the owner directly into Cloudflare. They never go into code, chat or GitHub
+
+| Secret | From | Stage |
+|---|---|---|
+| Database address | Supabase | 1 |
+| Login secret | Generated during setup | 1 |
+| Turnstile secret | Cloudflare | 1 |
+| Email key | Brevo | 1 |
+| Google login id and secret | Google Cloud | 2 |
+| Photo key and secret | Cloudinary | 2 |
+| Payment key, secret and notification secret | Razorpay | 3 |
+
+## 12. Free limits in practice
+
+Estimates, assuming 10 server requests and 20 database queries per visit:
+
+| Limit | Allows about |
+|---|---|
+| 100,000 requests a day | 10,000 visits a day |
+| 100,000 database queries a day | 5,000 visits a day. **This one is reached first** |
+| 300 emails a day | 75 orders a day |
+| 25 Cloudinary credits a month | 25 GB of photo traffic if nothing else is used. Photos come in 4 fixed sizes to save credits |
+| 500 MB database | Far more than a new store needs. Admin shows the size and warns at 70% |
+
+Admin shows daily use, so a limit is seen before it is reached.
+
+**Supabase pauses free projects with low activity over 7 days.** A few requests a day are usually enough to prevent it, and the every-minute job makes more than that. Supabase guarantees no pausing only on its paid plan.
+
+## 13. Repository
+
+- **Private is recommended.** It will hold business code, and nightly backups are stored with it. Backups are encrypted, but files stored by a public repository's jobs can be downloaded by other GitHub users.
+- A private repository on the free plan gets about 2,000 minutes of automatic runs a month and 500 MB of storage. Backups are kept for 14 days.
+- Commits go to `main` in the owner's name after the owner approves a stage.
+- Never committed: secret keys, customer data, backups, real invoices.
+
+## 14. Setup for the owner
+
+**Before stage 1**
+
+1. Create an empty private repository on GitHub, with no README or licence.
+2. Install Node.js 26 LTS from nodejs.org. Docker is already installed and must be running.
+3. Create free accounts at Cloudflare and Supabase. In Supabase, create a project in the Mumbai region.
+4. Create a free Brevo account, for login codes.
+
+**Before stage 2:** Cloudinary account, Google Cloud project for Google login, 5 to 10 real products with photos if available.
+
+**Before stage 3:** Razorpay account in test mode. In its dashboard, turn on automatic capture and add the test site's notification address.
+
+**Before stage 6:** domain, legal name and address, grievance officer, PAN and bank details for Razorpay, GST decision, National Consumer Helpline registration.
+
+## 15. Still to confirm
+
+| Question | Ask | By |
+|---|---|---|
+| Invoice format with and without GST registration | Accountant | Stage 6 |
+| Whether selling is allowed on the free plan, and its new terms from 15 January 2027 | Cloudflare | Stage 6 |
+| Whether commercial use is allowed on the free plan | Supabase | Stage 6 |
+| One-time KYC fee, and whether the payment fee is returned on refunds | Razorpay | Stage 6 |
+| Whether the free plan includes the API | Shiprocket | Stage 7 |
+
+## Sources
+
+- Cloudflare: [Workers limits](https://developers.cloudflare.com/workers/platform/limits/), [query caching](https://developers.cloudflare.com/hyperdrive/concepts/query-caching/), [Hyperdrive pricing](https://developers.cloudflare.com/hyperdrive/platform/pricing/), [Supabase connection](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/supabase/), [rate limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+- Razorpay: [checkout steps](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps), [notification rules](https://razorpay.com/docs/webhooks/best-practices), [notification checks](https://razorpay.com/docs/webhooks/validate-test), [refunds](https://razorpay.com/docs/api/refunds/entity)
+- Supabase: [free projects](https://supabase.com/docs/guides/platform/billing-on-supabase), [pausing](https://supabase.com/docs/guides/platform/free-project-pausing)
+- Tax: [CBIC, CGST Act, section 32](https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/active/chapter7/section32_v1.00.html)
+- Others: [Node.js releases](https://nodejs.org/en/about/previous-releases), [Better Auth email codes](https://www.better-auth.com/docs/plugins/email-otp), [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
