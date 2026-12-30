@@ -1,0 +1,455 @@
+---
+import PincodeForm from '../../components/PincodeForm.astro';
+import ProductCard from '../../components/ProductCard.astro';
+import Button from '../../components/ui/Button.astro';
+import Field from '../../components/ui/Field.astro';
+import { withDb } from '../../db/client.ts';
+import {
+  findProducts,
+  listChoices,
+  listDepartments,
+  listFilters,
+  type Department,
+} from '../../db/queries/shop.ts';
+import { formatRupees } from '../../domain/money.ts';
+import { activeFilters, perPage, readShopQuery, sorts } from '../../domain/shop.ts';
+import { t } from '../../i18n/index.ts';
+import Store from '../../layouts/Store.astro';
+import { settings } from '../../server.ts';
+
+const slug = Astro.params.department ?? null;
+const params = Astro.url.searchParams;
+
+const found = await withDb(settings.DB_CACHED, async (db) => {
+  const departments = await listDepartments(db);
+  const here = departments.find((item: Department) => item.slug === slug) ?? null;
+  if (slug && !here) return null;
+  const details = slug ? await listFilters(db, slug) : [];
+  const query = readShopQuery(params, details);
+  return {
+    departments,
+    here,
+    details,
+    query,
+    choices: await listChoices(db, slug),
+    results: await findProducts(db, slug, query),
+  };
+});
+if (!found) return Astro.rewrite('/404');
+
+const { departments, here, details, query, choices, results } = found;
+const path = here ? `/shop/${here.slug}` : '/shop';
+const filters = activeFilters(params, details, {
+  from: (paise) => t('shop.from', { price: formatRupees(paise) }),
+  upTo: (paise) => t('shop.upTo', { price: formatRupees(paise) }),
+  madeIn: (country) => t('shop.madeIn', { country }),
+  inStock: t('shop.inStock'),
+  least: t('shop.min').toLowerCase(),
+  most: t('shop.max').toLowerCase(),
+});
+const title = query.search ? t('shop.results', { search: query.search }) : (here?.name ?? t('shop.title'));
+const pages = Math.ceil(results.total / perPage);
+const pageLink = (page: number) => {
+  const next = new URLSearchParams(params);
+  next.set('page', String(page));
+  return `${path}?${next}`;
+};
+const link = (rest: string) => (rest ? `${path}?${rest}` : path);
+const cleared = query.search ? `q=${encodeURIComponent(query.search)}` : '';
+const rupees = (paise: number | null) => (paise === null ? undefined : String(paise / 100));
+const choiceOf = (key: string) => {
+  const filter = query.details.find((item) => item.key === key);
+  return filter?.type === 'choice' ? filter.anyOf : [];
+};
+const rangeOf = (key: string) => {
+  const filter = query.details.find((item) => item.key === key);
+  return filter?.type === 'number' ? filter : { min: null, max: null };
+};
+const isOn = (key: string) => query.details.some((item) => item.key === key && item.type === 'yes_no');
+const plain = !filters.length && !query.search && query.page === 1;
+---
+
+<Store title={title} description={t('shop.description', { department: title })} findable={plain}>
+  <div class="wrap page">
+    <h1>{title}</h1>
+
+    <nav class="departments" aria-label={t('shop.departments')}>
+      <a href="/shop" aria-current={!here && !query.search ? 'page' : undefined}>
+        {t('shop.all')}
+      </a>
+      {departments.map((item) => (
+        <a href={`/shop/${item.slug}`} aria-current={item.slug === here?.slug ? 'page' : undefined}>
+          {item.name}
+        </a>
+      ))}
+    </nav>
+
+    <form class="search" action="/shop" role="search">
+      <Field
+        id="search"
+        name="q"
+        label={t('shop.search')}
+        type="search"
+        value={query.search}
+        maxlength="80"
+      />
+      <Button type="submit" quiet>
+        {t('shop.searchButton')}
+      </Button>
+    </form>
+
+    <div class="tools">
+      <details class="filters">
+        <summary>{t('shop.filter')}</summary>
+        <form action={path}>
+          {query.search && <input type="hidden" name="q" value={query.search} />}
+          <div class="field">
+            <label for="sort">{t('shop.sort')}</label>
+            <select id="sort" name="sort">
+              {sorts
+                .filter((sort) => sort !== 'best' || query.search)
+                .map((sort) => (
+                  <option value={sort} selected={sort === query.sort}>
+                    {t(`shop.sort.${sort}`)}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <fieldset class="range">
+            <legend>{t('shop.price')}</legend>
+            <Field id="min" label={t('shop.min')} inputmode="numeric" value={rupees(query.minPaise)} />
+            <Field id="max" label={t('shop.max')} inputmode="numeric" value={rupees(query.maxPaise)} />
+          </fieldset>
+          <fieldset>
+            <legend>{t('shop.stock')}</legend>
+            <label class="tick">
+              <input type="checkbox" name="stock" value="1" checked={query.inStock} />
+              {t('shop.inStock')}
+            </label>
+          </fieldset>
+          {choices.colours.length > 1 && (
+            <fieldset>
+              <legend>{t('product.colour')}</legend>
+              {choices.colours.map((colour) => (
+                <label class="tick">
+                  <input
+                    type="checkbox"
+                    name="colour"
+                    value={colour}
+                    checked={query.colours.includes(colour)}
+                  />
+                  {colour}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {details.map((detail) => {
+            const name = `d.${detail.key}`;
+            if (detail.type === 'choice') {
+              return (
+                <fieldset>
+                  <legend>{detail.label}</legend>
+                  {(detail.choices ?? []).map((choice) => (
+                    <label class="tick">
+                      <input
+                        type="checkbox"
+                        name={name}
+                        value={choice}
+                        checked={choiceOf(detail.key).includes(choice)}
+                      />
+                      {choice}
+                    </label>
+                  ))}
+                </fieldset>
+              );
+            }
+            if (detail.type === 'number') {
+              const range = rangeOf(detail.key);
+              return (
+                <fieldset class="range">
+                  <legend>{detail.unit ? `${detail.label}, ${detail.unit}` : detail.label}</legend>
+                  <Field
+                    id={`${name}.min`}
+                    label={t('shop.min')}
+                    inputmode="decimal"
+                    value={range.min ?? undefined}
+                  />
+                  <Field
+                    id={`${name}.max`}
+                    label={t('shop.max')}
+                    inputmode="decimal"
+                    value={range.max ?? undefined}
+                  />
+                </fieldset>
+              );
+            }
+            return detail.type === 'yes_no' ? (
+              <fieldset>
+                <legend>{detail.label}</legend>
+                <label class="tick">
+                  <input type="checkbox" name={name} value="1" checked={isOn(detail.key)} />
+                  {t('shop.yes')}
+                </label>
+              </fieldset>
+            ) : null;
+          })}
+          <fieldset>
+            <legend>{t('shop.origin')}</legend>
+            {choices.origins.map((origin) => (
+              <label class="tick">
+                <input type="checkbox" name="from" value={origin} checked={query.origins.includes(origin)} />
+                {origin}
+              </label>
+            ))}
+          </fieldset>
+          <div class="apply">
+            <Button type="submit">{t('shop.apply')}</Button>
+          </div>
+        </form>
+      </details>
+
+      <details class="delivery" data-delivery-line>
+        <summary>{t('shop.addPincode')}</summary>
+        <PincodeForm />
+      </details>
+
+      <p class="soft numbers count">
+        {results.total === 1 ? t('shop.one') : t('shop.count', { count: results.total })}
+      </p>
+    </div>
+
+    {filters.length > 0 && (
+      <ul class="active">
+        {filters.map((filter) => (
+          <li>
+            <a href={link(filter.without)} aria-label={t('shop.remove', { filter: filter.text })}>
+              {filter.text}
+              <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.4" />
+              </svg>
+            </a>
+          </li>
+        ))}
+        <li>
+          <a class="clear" href={link(cleared)}>
+            {t('shop.clear')}
+          </a>
+        </li>
+      </ul>
+    )}
+
+    {query.search && results.total > 0 && !results.exact && <p class="soft">{t('shop.close')}</p>}
+
+    {results.items.length ? (
+      <ul class="grid">
+        {results.items.map((product, index) => (
+          <li>
+            <ProductCard product={product} first={index < 3} />
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="empty">
+        {query.search && !filters.length ? t('shop.nothing', { search: query.search }) : t('shop.empty')}
+      </p>
+    )}
+
+    {pages > 1 && (
+      <nav class="pages numbers" aria-label={t('shop.pages')}>
+        {query.page > 1 && (
+          <Button href={pageLink(query.page - 1)} quiet rel="prev">
+            {t('shop.previous')}
+          </Button>
+        )}
+        <span>{t('shop.page', { page: query.page, pages })}</span>
+        {query.page < pages && (
+          <Button href={pageLink(query.page + 1)} quiet rel="next">
+            {t('shop.next')}
+          </Button>
+        )}
+      </nav>
+    )}
+  </div>
+</Store>
+
+<script>
+  import { onDelivery } from '../../client/delivery.ts';
+  import { t } from '../../i18n/index.ts';
+
+  const search = document.querySelector<HTMLInputElement>('#search')!;
+  const focusSearch = () => location.hash === '#search' && search.focus();
+  addEventListener('hashchange', focusSearch);
+  focusSearch();
+
+  const line = document.querySelector<HTMLDetailsElement>('[data-delivery-line]')!;
+  onDelivery((answer) => {
+    if (answer.status === 'invalid') return;
+    const served = answer.status === 'served';
+    line.querySelector('summary')!.textContent = t(served ? 'shop.toPincode' : 'pincode.notServed', {
+      pincode: answer.pincode,
+    });
+    line.open = false;
+  });
+
+  // Empty boxes would only make the address longer.
+  document.querySelector('.filters form')!.addEventListener('formdata', (event) => {
+    const { formData } = event as FormDataEvent;
+    for (const [name, value] of [...formData]) if (value === '') formData.delete(name);
+  });
+</script>
+
+<style>
+  .departments {
+    display: flex;
+    gap: 0 clamp(18px, 2vw, 30px);
+    margin: 14px calc(var(--edge) * -1) 22px;
+    padding-inline: var(--edge);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .departments a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--ink-soft);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .departments a:hover,
+  .departments a[aria-current] {
+    color: var(--ink);
+  }
+  .departments a[aria-current] {
+    text-decoration: underline;
+    text-underline-offset: 8px;
+    text-decoration-thickness: 1px;
+  }
+  .search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: end;
+    max-width: 620px;
+  }
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0 28px;
+    margin-block: 14px 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .count {
+    margin-left: auto;
+    line-height: 52px;
+  }
+  summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 52px;
+    cursor: pointer;
+    list-style: none;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 6px;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary:hover {
+    text-decoration-thickness: 2px;
+  }
+  /* An open panel grows under its own link, so the link stays where it was pressed. */
+  details[open] {
+    padding-bottom: 28px;
+  }
+  .filters[open] {
+    flex-basis: 100%;
+  }
+  .delivery[open] {
+    width: min(430px, 100%);
+  }
+  .filters form {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 26px 40px;
+    align-items: start;
+    padding-top: 8px;
+  }
+  legend {
+    padding: 0 0 7px;
+    font-size: 15px;
+    color: var(--ink-soft);
+  }
+  .range {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .range legend {
+    color: var(--ink);
+  }
+  .tick {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    cursor: pointer;
+  }
+  .tick input {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--action);
+  }
+  .apply {
+    grid-column: 1 / -1;
+  }
+  .active {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+  .active a {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--field-line);
+    border-radius: var(--radius);
+    text-decoration: none;
+  }
+  .active a:hover {
+    border-color: var(--ink);
+  }
+  .active .clear {
+    border-color: transparent;
+    text-decoration: underline;
+    text-underline-offset: 5px;
+  }
+  .grid {
+    margin-top: 24px;
+  }
+  .empty {
+    max-width: 34em;
+    padding-block: 32px 64px;
+    font-size: 20px;
+  }
+  .pages {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    margin-top: 56px;
+  }
+  @media (max-width: 560px) {
+    .count {
+      width: 100%;
+      margin: 0;
+      padding-bottom: 12px;
+      line-height: inherit;
+    }
+  }
+</style>

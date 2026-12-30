@@ -1,7 +1,7 @@
 import type { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { withDb } from '../../src/db/client.ts';
-import { findProduct, listProducts, listZones } from '../../src/db/queries/catalogue.ts';
+import { findProduct, listZones } from '../../src/db/queries/catalogue.ts';
 import { open, ownerUrl, storeUrl } from './helpers.ts';
 
 let store: Client;
@@ -94,17 +94,6 @@ describe('catalogue', () => {
   const withStore = <T>(work: Parameters<typeof withDb<T>>[1]) =>
     withDb({ connectionString: storeUrl }, work);
 
-  it('lists live products with their lowest price and first picture', async () => {
-    const products = await withStore(listProducts);
-    expect(products).toHaveLength(6);
-    expect(products.find((product) => product.slug === 'steel-bottle-1-litre')).toEqual({
-      slug: 'steel-bottle-1-litre',
-      name: 'Steel bottle, 1 litre',
-      pricePaise: 129900,
-      picture: { source: '/samples/bottle-blue.webp', alt: 'Blue steel bottle' },
-    });
-  });
-
   it('reads a product with versions, stock and pictures', async () => {
     const product = await withStore((db) => findProduct(db, 'steel-bottle-1-litre'));
     expect(product?.showGst).toBe(false);
@@ -120,7 +109,6 @@ describe('catalogue', () => {
     await owner.query("update products set status = 'draft' where slug = 'table-lamp'");
     try {
       expect(await withStore((db) => findProduct(db, 'table-lamp'))).toBeNull();
-      expect((await withStore(listProducts)).map((product) => product.slug)).not.toContain('table-lamp');
     } finally {
       await owner.query("update products set status = 'live' where slug = 'table-lamp'");
     }

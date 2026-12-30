@@ -138,3 +138,43 @@ test('unknown pages say so', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText("We can't find that page");
   }
 });
+
+test('the shop can be searched, filtered and shared', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Search' }).click();
+  const search = page.getByRole('searchbox', { name: 'Search products' });
+  await expect(search).toBeFocused();
+  await search.fill('botle');
+  await search.press('Enter');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Results for “botle”');
+  await expect(page.getByText('These are the closest products.')).toBeVisible();
+  await expect(page.locator('[data-card]')).toHaveCount(1);
+  await checkLayout(page);
+
+  await page.getByRole('link', { name: 'Travel' }).click();
+  await page.getByText('Filter and sort').click();
+  await page.getByRole('checkbox', { name: 'Moss' }).check();
+  await page.getByRole('checkbox', { name: 'Steel' }).check();
+  await checkLayout(page);
+  await page.getByRole('button', { name: 'Show products' }).click();
+  await expect(page).toHaveURL('/shop/travel?sort=newest&colour=Moss&d.material=Steel');
+  await expect(page.locator('[data-card]')).toContainText('₹1,399');
+
+  await page.getByText('Add your pincode').click();
+  await page.getByLabel('Delivery pincode').fill('560001');
+  await page.getByRole('button', { name: 'Update prices' }).click();
+  await expect(page.getByText('Delivery to 560001 included')).toBeVisible();
+  await expect(page.locator('[data-card]')).toContainText('₹1,448');
+
+  await page.locator('[data-card]').click();
+  await expect(page.getByRole('radio', { name: 'Moss' })).toBeChecked();
+  await page.goBack();
+  await page.getByRole('link', { name: 'Remove filter: Moss' }).click();
+  await expect(page.locator('[data-card]')).toContainText('₹1,348');
+
+  await page.goto('/shop/travel?max=10');
+  await expect(page.getByText('Nothing fits these filters.')).toBeVisible();
+  await page.getByRole('link', { name: 'Clear filters' }).click();
+  await expect(page.locator('[data-card]')).toHaveCount(1);
+  expect((await page.goto('/shop/nowhere'))?.status()).toBe(404);
+});

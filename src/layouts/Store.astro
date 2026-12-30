@@ -48,7 +48,8 @@ const address = new URL(Astro.url.pathname, settings.SITE_URL).href;
           {name}
         </a>
         <nav aria-label="Main">
-          <a href="/#products">{t('nav.products')}</a>
+          <a href="/shop">{t('nav.products')}</a>
+          <a href="/shop#search">{t('nav.search')}</a>
           <a href="/account">{t('nav.account')}</a>
         </nav>
       </div>

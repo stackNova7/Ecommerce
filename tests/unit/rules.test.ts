@@ -5,6 +5,7 @@ import { safeNext } from '../../src/domain/links.ts';
 import { formatRupees } from '../../src/domain/money.ts';
 import { pageKey } from '../../src/domain/page-key.ts';
 import { mayShowGst, priceWithDelivery } from '../../src/domain/price.ts';
+import { activeFilters, readShopQuery, searchWords, type Detail } from '../../src/domain/shop.ts';
 import { stockState } from '../../src/domain/stock.ts';
 import { stockText } from '../../src/domain/stock-text.ts';
 import { t } from '../../src/i18n/index.ts';
@@ -142,8 +143,88 @@ describe('pages kept for a minute', () => {
     expect(key('/?v=BTL-1L-MOS')).toBe(key('/'));
     expect(key('/p/bottle?v=<script>')).toBe(key('/p/bottle'));
   });
+  it('shares a shop page however its address is written', () => {
+    expect(key('/shop?sort=newest&min=10&gclid=1')).toBe(key('/shop?min=10&q=&sort=newest'));
+    expect(key('/shop?q=lamp')).not.toBe(key('/shop?q=mug'));
+    expect(key('/shop/kitchen')).not.toBe(key('/shop'));
+    expect(key(`/shop?q=${'x'.repeat(500)}`)).toBeNull();
+    expect(key('/shop/kitchen/more')).toBeNull();
+  });
   it('separates versions, products and releases', () => {
     const keys = [key('/'), key('/p/a'), key('/p/b'), key('/p/a?v=X-1'), pageKey('GET', site + '/p/a', 'r2')];
     expect(new Set(keys).size).toBe(5);
+  });
+});
+
+describe('shop address', () => {
+  const details: Detail[] = [
+    { key: 'power', label: 'Power', type: 'choice', unit: null, choices: ['Gas', 'Electric'] },
+    { key: 'height', label: 'Height', type: 'number', unit: 'cm', choices: null },
+    { key: 'dimmer', label: 'Dimmer', type: 'yes_no', unit: null, choices: null },
+  ];
+  const read = (address: string) => readShopQuery(new URLSearchParams(address), details);
+  const nothing = {
+    search: '',
+    sort: 'newest',
+    page: 1,
+    minPaise: null,
+    maxPaise: null,
+    inStock: false,
+    origins: [],
+    colours: [],
+    details: [],
+  };
+
+  it('reads every filter', () =>
+    expect(
+      read(
+        'q=+table++lamp&sort=price_low&page=2&min=99.50&max=500&stock=1&from=India&colour=Red&colour=Red&colour=Blue' +
+          '&d.power=Gas&d.height.min=10&d.dimmer=1',
+      ),
+    ).toEqual({
+      search: 'table lamp',
+      sort: 'price_low',
+      page: 2,
+      minPaise: 9950,
+      maxPaise: 50000,
+      inStock: true,
+      origins: ['India'],
+      colours: ['Red', 'Blue'],
+      details: [
+        { key: 'power', type: 'choice', anyOf: ['Gas'] },
+        { key: 'height', type: 'number', min: 10, max: null },
+        { key: 'dimmer', type: 'yes_no' },
+      ],
+    }));
+  it.each([
+    '',
+    'min=&max=abc&page=-4&sort=worst&d.power=Coal&d.height.min=-1&d.other=1&stock=yes',
+    'sort=best',
+  ])('ignores what it does not know: %s', (address) => expect(read(address)).toEqual(nothing));
+  it('puts the best match first in a search', () => expect(read('q=lamp').sort).toBe('best'));
+  it('searches by useful words', () => {
+    expect(searchWords('A lamp for the Table, table!')).toEqual(['lamp', 'table']);
+    expect(searchWords('to the')).toEqual(['to', 'the']);
+    expect(searchWords('रसोई btl-1l')).toEqual(['रसोई', 'btl-1l']);
+    expect(searchWords('%_()')).toEqual([]);
+  });
+  it('can remove each filter by itself', () => {
+    const list = activeFilters(
+      new URLSearchParams('q=x&page=3&colour=Red&colour=Blue&d.height.max=50'),
+      details,
+      {
+        from: String,
+        upTo: String,
+        madeIn: String,
+        inStock: '',
+        least: 'from',
+        most: 'up to',
+      },
+    );
+    expect(list).toEqual([
+      { text: 'Red', without: 'q=x&colour=Blue&d.height.max=50' },
+      { text: 'Blue', without: 'q=x&colour=Red&d.height.max=50' },
+      { text: 'Height: up to 50 cm', without: 'q=x&colour=Red&colour=Blue' },
+    ]);
   });
 });

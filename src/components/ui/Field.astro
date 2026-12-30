@@ -2,10 +2,10 @@
 import type { HTMLAttributes } from 'astro/types';
 
 type Props = HTMLAttributes<'input'> & { id: string; label: string };
-const { id, label, ...input } = Astro.props;
+const { id, label, name = id, ...input } = Astro.props;
 ---
 
 <div class="field">
   <label for={id}>{label}</label>
-  <input id={id} name={id} {...input} />
+  <input id={id} name={name} {...input} />
 </div>

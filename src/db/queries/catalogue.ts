@@ -7,8 +7,6 @@ import { deliveryPrefixes, deliveryZones, images, products, sellers, stock, vari
 
 export type Picture = { source: string; alt: string };
 
-export type ProductCard = { slug: string; name: string; pricePaise: number; picture: Picture | null };
-
 export type ProductVersion = {
   id: string;
   sku: string;
@@ -30,25 +28,6 @@ export type ProductPage = {
   pictures: Picture[];
   versions: ProductVersion[];
 };
-
-/** Products on sale, with the price of their cheapest version. */
-export async function listProducts(db: Db): Promise<ProductCard[]> {
-  const rows = await db
-    .select({
-      slug: products.slug,
-      name: products.nameEn,
-      pricePaise: sql<number>`min(${variants.pricePaise})`.mapWith(Number),
-      picture: sql<Picture | null>`(
-        select json_build_object('source', i.source, 'alt', i.alt_en) from ${images} i
-        where i.product_id = ${products.id} order by i.position limit 1)`,
-    })
-    .from(products)
-    .innerJoin(variants, and(eq(variants.productId, products.id), eq(variants.isActive, true)))
-    .where(eq(products.status, 'live'))
-    .groupBy(products.id)
-    .orderBy(asc(products.createdAt), asc(products.nameEn));
-  return rows;
-}
 
 type ImageRow = Picture & { variant: string | null };
 type VariantRow = {

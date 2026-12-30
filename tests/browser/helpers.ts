@@ -49,8 +49,10 @@ export async function checkLayout(page: Page) {
     const list: string[] = [];
     const extra = document.documentElement.scrollWidth - innerWidth;
     if (extra > 0) list.push(`page is ${extra}px too wide`);
-    for (const control of document.querySelectorAll<HTMLElement>('a, button, input:not([type=hidden])')) {
-      const box = control.getBoundingClientRect();
+    for (const control of document.querySelectorAll<HTMLElement>('a, button, input, select, summary')) {
+      // Pressing the words beside a box works too, so the whole label counts.
+      const area = control.matches('[type=checkbox], [type=radio]') ? control.closest('label')! : control;
+      const box = area.getBoundingClientRect();
       if (!box.width || control.closest('.skip')) continue;
       if (box.height < 43.5)
         list.push(`${control.textContent?.trim() || control.id} is ${box.height}px high`);

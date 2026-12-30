@@ -112,6 +112,17 @@ h2 {
   white-space: nowrap;
 }
 
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(28px, 3vw, 48px) clamp(12px, 1.6vw, 26px);
+}
+@media (max-width: 900px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .button {
   display: inline-flex;
   align-items: center;
@@ -167,18 +178,21 @@ h2 {
   font-size: 15px;
   color: var(--ink-soft);
 }
-.field input {
+.field input,
+.field select {
   width: 100%;
   min-height: var(--control);
   padding: 2px 15px 0;
   border: 1px solid var(--field-line);
   border-radius: var(--radius);
-  background: transparent;
+  background: var(--ground);
 }
-.field input:hover {
+.field input:hover,
+.field select:hover {
   border-color: var(--ink-soft);
 }
-.field input:focus {
+.field input:focus,
+.field select:focus {
   outline: 2px solid var(--ink);
   outline-offset: 1px;
 }

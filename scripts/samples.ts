@@ -1,9 +1,12 @@
+import { eq } from 'drizzle-orm';
 import type { connect } from './database.ts';
 import {
   categories,
+  categoryAttributes,
   deliveryPrefixes,
   deliveryZones,
   images,
+  priceHistory,
   products,
   sellers,
   stock,
@@ -22,12 +25,31 @@ const departments = [
   ['travel', 'Travel', 'यात्रा'],
 ] as const;
 
+type SampleDetail = Pick<
+  typeof categoryAttributes.$inferInsert,
+  'key' | 'labelEn' | 'type' | 'unit' | 'choices'
+>;
+const details: Partial<Record<(typeof departments)[number][0], SampleDetail[]>> = {
+  lighting: [
+    { key: 'height', labelEn: 'Height', type: 'number', unit: 'cm' },
+    { key: 'dimmer', labelEn: 'Dimmer', type: 'yes_no' },
+  ],
+  audio: [{ key: 'battery', labelEn: 'Battery life', type: 'number', unit: 'hours' }],
+  kitchen: [{ key: 'power', labelEn: 'Power', type: 'choice', choices: ['Electric', 'Gas', 'None'] }],
+  travel: [
+    { key: 'capacity', labelEn: 'Capacity', type: 'number', unit: 'ml' },
+    { key: 'material', labelEn: 'Material', type: 'choice', choices: ['Steel', 'Glass', 'Plastic'] },
+  ],
+};
+
 type SampleVersion = {
   sku: string;
   colour: string;
   swatch: string;
   price: number;
   mrp?: number;
+  /** Earlier prices: how many days ago each one started. */
+  before?: [daysAgo: number, price: number][];
   onHand: number;
   picture: string;
   alt: string;
@@ -37,6 +59,7 @@ type Sample = {
   department: (typeof departments)[number][0];
   name: string;
   description: string;
+  attributes?: Record<string, string | number | boolean>;
   versions: SampleVersion[];
   extra?: { picture: string; alt: string }[];
 };
@@ -48,6 +71,7 @@ const samples: Sample[] = [
     department: 'travel',
     name: 'Steel bottle, 1 litre',
     description: 'Double-wall steel with a powder-coated finish and a carry loop. 27 cm tall, 7.5 cm wide.',
+    attributes: { capacity: 1000, material: 'Steel' },
     versions: [
       {
         sku: 'BTL-1L-BLU',
@@ -55,6 +79,13 @@ const samples: Sample[] = [
         swatch: '#4d6680',
         price: 1299,
         mrp: 1499,
+        before: [
+          [140, 1499],
+          [62, 1249],
+          [48, 1399],
+          [19, 1199],
+          [12, 1299],
+        ],
         onHand: 24,
         picture: 'bottle-blue',
         alt: 'Blue steel bottle',
@@ -89,12 +120,17 @@ const samples: Sample[] = [
     department: 'lighting',
     name: 'Table lamp',
     description: 'A steel dome shade on a slim stem, with a dimmer on the cable. 46 cm tall.',
+    attributes: { height: 46, dimmer: true },
     versions: [
       {
         sku: 'LMP-TBL-BRK',
         colour: 'Brick',
         swatch: '#8f3f27',
         price: 4499,
+        before: [
+          [75, 4999],
+          [40, 4499],
+        ],
         onHand: 12,
         picture: 'lamp',
         alt: 'Brick red table lamp, switched on',
@@ -106,6 +142,7 @@ const samples: Sample[] = [
     department: 'kitchen',
     name: 'Electric kettle, 1 litre',
     description: 'A narrow spout for slow pouring. Switches off when the water boils.',
+    attributes: { power: 'Electric' },
     versions: [
       {
         sku: 'KTL-1L-GRN',
@@ -123,6 +160,7 @@ const samples: Sample[] = [
     department: 'audio',
     name: 'Portable speaker',
     description: 'Woven fabric over a steel frame, with a carry strap. Plays for 14 hours on one charge.',
+    attributes: { battery: 14 },
     versions: [
       {
         sku: 'SPK-PRT-RED',
@@ -182,6 +220,14 @@ export async function addSamples(db: Db) {
     for (const [position, [slug, nameEn, nameHi]] of departments.entries()) {
       const [row] = await tx.insert(categories).values({ slug, nameEn, nameHi, position }).returning();
       categoryIds.set(slug, row!.id);
+      const own = details[slug];
+      if (own) {
+        await tx
+          .insert(categoryAttributes)
+          .values(
+            own.map((detail, place) => ({ ...detail, categoryId: row!.id, isFilter: true, position: place })),
+          );
+      }
     }
 
     for (const sample of samples) {
@@ -193,6 +239,7 @@ export async function addSamples(db: Db) {
           slug: sample.slug,
           nameEn: sample.name,
           descriptionEn: sample.description,
+          attributes: sample.attributes ?? null,
           countryOfOrigin: 'India',
           status: 'live',
         })
@@ -210,6 +257,19 @@ export async function addSamples(db: Db) {
             position,
           })
           .returning();
+        if (version.before) {
+          // The trigger has just opened today's price. Older ones are added around it.
+          await tx.delete(priceHistory).where(eq(priceHistory.variantId, variant!.id));
+          const day = (ago: number) => new Date(Date.now() - ago * 86_400_000);
+          await tx.insert(priceHistory).values(
+            version.before.map(([ago, price], index) => ({
+              variantId: variant!.id,
+              pricePaise: price * 100,
+              startsAt: day(ago),
+              endsAt: version.before![index + 1] ? day(version.before![index + 1]![0]) : null,
+            })),
+          );
+        }
         await tx.insert(stock).values({ variantId: variant!.id, onHand: version.onHand });
         if (version.onHand) {
           await tx

@@ -1,13 +1,17 @@
 ---
-import type { ProductCard } from '../db/queries/catalogue.ts';
+import type { ShopItem } from '../db/queries/shop.ts';
 import { formatRupees } from '../domain/money.ts';
 import { t } from '../i18n/index.ts';
 
-type Props = { product: ProductCard; first?: boolean };
+type Props = { product: ShopItem; first?: boolean };
 const { product, first = false } = Astro.props;
 ---
 
-<a class="card" href={`/p/${product.slug}`} data-card={product.pricePaise}>
+<a
+  class="card"
+  href={`/p/${product.slug}${product.sku ? `?v=${encodeURIComponent(product.sku)}` : ''}`}
+  data-card={product.pricePaise}
+>
   <span class="picture">
     {product.picture && (
       <img

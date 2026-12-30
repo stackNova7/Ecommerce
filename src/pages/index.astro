@@ -1,13 +1,19 @@
 ---
 import { withDb } from '../db/client.ts';
-import { listProducts } from '../db/queries/catalogue.ts';
+import { findProducts } from '../db/queries/shop.ts';
+import { readShopQuery } from '../domain/shop.ts';
 import PincodeForm from '../components/PincodeForm.astro';
 import ProductCard from '../components/ProductCard.astro';
+import Button from '../components/ui/Button.astro';
 import { t } from '../i18n/index.ts';
 import Store from '../layouts/Store.astro';
 import { settings } from '../server.ts';
 
-const products = await withDb(settings.DB_CACHED, listProducts);
+const shown = 6;
+const { products, more } = await withDb(settings.DB_CACHED, async (db) => {
+  const newest = await findProducts(db, null, readShopQuery(new URLSearchParams(), []));
+  return { products: newest.items.slice(0, shown), more: newest.total > shown };
+});
 ---
 
 <Store description={t('home.description')} overPicture findable>
@@ -35,6 +41,13 @@ const products = await withDb(settings.DB_CACHED, listProducts);
       </ul>
     ) : (
       <p class="soft">{t('home.empty')}</p>
+    )}
+    {more && (
+      <p class="more">
+        <Button href="/shop" quiet>
+          {t('home.all')}
+        </Button>
+      </p>
     )}
   </section>
 </Store>
@@ -80,18 +93,11 @@ const products = await withDb(settings.DB_CACHED, listProducts);
   .hero :global(.button.quiet) {
     background: rgb(10 5 4 / 0.55);
   }
+  .more {
+    margin-top: 48px;
+  }
   h2 {
     margin-bottom: clamp(24px, 3vw, 44px);
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: clamp(28px, 3vw, 48px) clamp(12px, 1.6vw, 26px);
-  }
-  @media (max-width: 900px) {
-    .grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
   @media (max-width: 1000px) {
     .hero {
