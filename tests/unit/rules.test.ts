@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { staffAccess, type Viewer } from '../../src/auth/viewer.ts';
+import { cleanPincode, findDelivery, lowestCharge, type Zone } from '../../src/domain/delivery.ts';
+import { safeNext } from '../../src/domain/links.ts';
+import { formatRupees } from '../../src/domain/money.ts';
+import { mayShowGst, priceWithDelivery } from '../../src/domain/price.ts';
+import { stockState } from '../../src/domain/stock.ts';
+import { stockText } from '../../src/domain/stock-text.ts';
+import { t } from '../../src/i18n/index.ts';
+
+describe('money', () => {
+  it.each([
+    [129900, '₹1,299'],
+    [10000000, '₹1,00,000'],
+    [1234567800, '₹1,23,45,678'],
+    [4950, '₹49.50'],
+    [5, '₹0.05'],
+    [0, '₹0'],
+  ])('writes %i paise as %s', (paise, text) => expect(formatRupees(paise)).toBe(text));
+
+  it('refuses part of a paisa', () => expect(() => formatRupees(10.5)).toThrow());
+
+  it('adds delivery to the price', () => expect(priceWithDelivery(129900, 4900)).toBe(134800));
+
+  it.each([
+    [null, false],
+    ['', false],
+    ['  ', false],
+    ['29ABCDE1234F1Z5', true],
+  ])('mentions GST only with a GST number: %s', (gstin, shown) => expect(mayShowGst(gstin)).toBe(shown));
+});
+
+describe('delivery', () => {
+  const zone = (chargePaise: number, ...prefixes: string[]): Zone => ({
+    prefixes,
+    chargePaise,
+    daysMin: 2,
+    daysMax: 3,
+    cashAllowed: true,
+  });
+  const zones = [zone(6900, '57', '58', '59'), zone(4900, '56'), zone(2900, '5601'), zone(9900, '560100')];
+
+  it.each(['', '56001', '5600011', '056001', 'abcdef', '56000a', '-60001', '५६०००१'])(
+    'refuses "%s"',
+    (input) => expect(cleanPincode(input)).toBeNull(),
+  );
+  it('forgives spaces', () => expect(cleanPincode(' 560 001 ')).toBe('560001'));
+
+  it.each([
+    ['560001', 4900],
+    ['570001', 6900],
+    ['560199', 2900],
+    ['560100', 9900],
+  ])('charges %s by its closest zone', (pincode, charge) =>
+    expect(findDelivery(pincode, zones)).toMatchObject({
+      status: 'served',
+      pincode,
+      zone: { chargePaise: charge },
+    }),
+  );
+
+  it('says when a place is not served', () =>
+    expect(findDelivery('110001', zones)).toEqual({ status: 'not_served', pincode: '110001' }));
+  it('says when the pincode is wrong', () =>
+    expect(findDelivery('12', zones)).toEqual({ status: 'invalid' }));
+  it('finds the lowest charge', () => {
+    expect(lowestCharge(zones)).toBe(2900);
+    expect(lowestCharge([])).toBeNull();
+  });
+});
+
+describe('stock', () => {
+  it.each([
+    [-1, 'Sold out'],
+    [0, 'Sold out'],
+    [1, 'Only 1 left'],
+    [5, 'Only 5 left'],
+    [6, 'In stock'],
+  ])('%i available reads "%s"', (available, text) => expect(stockText(stockState(available, 5))).toBe(text));
+});
+
+describe('links after sign-in', () => {
+  it.each(['/account', '/p/table-lamp?v=LMP', '/admin'])('allows %s', (path) =>
+    expect(safeNext(path)).toBe(path),
+  );
+  it.each([
+    null,
+    '',
+    'https://bad.example',
+    '//bad.example',
+    '/\\bad.example',
+    'javascript:alert(1)',
+    '/\t/bad.example',
+    '/\n/bad.example',
+  ])('refuses %j', (path) => expect(safeNext(path)).toBe('/account'));
+});
+
+describe('staff access', () => {
+  const now = new Date('2026-12-31T12:00:00Z');
+  const viewer = (role: Viewer['role'], hoursAgo: number): Viewer => ({
+    id: '1',
+    email: 'someone@example.com',
+    role,
+    signedInAt: new Date(now.getTime() - hoursAgo * 3_600_000),
+  });
+  it('sends a visitor to sign in', () => expect(staffAccess(null, now)).toBe('sign_in'));
+  it('refuses a customer', () => expect(staffAccess(viewer(null, 0), now)).toBe('not_staff'));
+  it('allows staff for 12 hours', () => {
+    expect(staffAccess(viewer('owner', 11.9), now)).toBe('allowed');
+    expect(staffAccess(viewer('owner', 12), now)).toBe('sign_in_again');
+  });
+});
+
+describe('wording', () => {
+  it('fills in values and leaves unknown ones visible', () => {
+    expect(t('product.few', { left: 0 })).toBe('Only 0 left');
+    expect(t('product.few')).toBe('Only {left} left');
+  });
+});
