@@ -3,8 +3,10 @@ import { staffAccess, type Viewer } from '../../src/auth/viewer.ts';
 import { cleanPincode, findDelivery, lowestCharge, type Zone } from '../../src/domain/delivery.ts';
 import { safeNext } from '../../src/domain/links.ts';
 import { formatRupees } from '../../src/domain/money.ts';
+import { optionGroups, optionText, pickVersion } from '../../src/domain/options.ts';
 import { pageKey } from '../../src/domain/page-key.ts';
 import { mayShowGst, priceWithDelivery } from '../../src/domain/price.ts';
+import { lowestPrice, priceChart, type PricePeriod } from '../../src/domain/price-history.ts';
 import { activeFilters, readShopQuery, searchWords, type Detail } from '../../src/domain/shop.ts';
 import { stockState } from '../../src/domain/stock.ts';
 import { stockText } from '../../src/domain/stock-text.ts';
@@ -226,5 +228,84 @@ describe('shop address', () => {
       { text: 'Blue', without: 'q=x&colour=Red&d.height.max=50' },
       { text: 'Height: up to 50 cm', without: 'q=x&colour=Red&colour=Blue' },
     ]);
+  });
+});
+
+describe('options', () => {
+  const make = (sku: string, colour: string, size: string) => ({
+    sku,
+    options: { colour, size },
+    swatch: '#111111',
+  });
+  const versions = [
+    make('red-s', 'Red', 'S'),
+    make('red-l', 'Red', 'L'),
+    make('blue-s', 'Blue', 'S'),
+    make('green-m', 'Green', 'M'),
+  ];
+  const pick = (from: number, name: 'colour' | 'size', value: string) =>
+    pickVersion(versions, versions[from]!, name, value).sku;
+
+  it('offers each value once and leaves out what never differs', () => {
+    expect(
+      optionGroups(versions).map((group) => [group.name, group.values.map((item) => item.value)]),
+    ).toEqual([
+      ['colour', ['Red', 'Blue', 'Green']],
+      ['size', ['S', 'L', 'M']],
+    ]);
+    expect(optionGroups([versions[0]!, versions[1]!]).map((group) => group.name)).toEqual(['size']);
+    expect(optionGroups([versions[0]!])).toEqual([]);
+  });
+  it('keeps the other choice when that pair is made', () => {
+    expect(pick(0, 'size', 'L')).toBe('red-l');
+    expect(pick(0, 'colour', 'Blue')).toBe('blue-s');
+  });
+  it('moves to the closest version when it is not', () => {
+    expect(pick(1, 'colour', 'Blue')).toBe('blue-s');
+    expect(pick(0, 'size', 'M')).toBe('green-m');
+    expect(pick(0, 'size', 'XXL')).toBe('red-s');
+  });
+  it('writes a version in words', () => {
+    expect(optionText({ size: 'L', colour: 'Red' })).toBe('Red, L');
+    expect(optionText({})).toBe('');
+  });
+});
+
+describe('price history', () => {
+  const now = Date.UTC(2026, 11, 31);
+  const ago = (days: number) => now - days * 86_400_000;
+  const periods = (...list: [days: number, price: number][]): PricePeriod[] =>
+    list.map(([days, pricePaise], index) => ({
+      pricePaise,
+      from: ago(days),
+      to: list[index + 1] ? ago(list[index + 1]![0]) : null,
+    }));
+
+  it('finds the lowest price of the last 30 days', () => {
+    expect(lowestPrice(periods([140, 100], [62, 50], [40, 90], [10, 95]), now)).toBe(90);
+    // This price ended 29 days ago, so it still counts. One that ended 31 days ago does not.
+    expect(lowestPrice(periods([60, 50], [29, 90]), now)).toBe(50);
+    expect(lowestPrice(periods([60, 50], [31, 90]), now)).toBe(90);
+    expect(lowestPrice([], now)).toBeNull();
+  });
+  it('draws a step for each change', () => {
+    const chart = priceChart(periods([140, 200], [45, 100], [9, 150]), now)!;
+    expect(chart.steps.map((step) => [step.at, step.pricePaise])).toEqual([
+      [0, 200],
+      [50, 100],
+      [90, 150],
+    ]);
+    expect(chart.line).toBe('M0 12H50V88H90V50H100');
+    expect(chart.marks).toEqual([
+      { pricePaise: 200, top: 12 },
+      { pricePaise: 100, top: 88 },
+    ]);
+  });
+  it('starts part-way for a new product', () =>
+    expect(priceChart(periods([45, 100], [9, 150]), now)!.steps[0]!.at).toBe(50));
+  it('has nothing to draw when the price did not change', () => {
+    expect(priceChart(periods([140, 200]), now)).toBeNull();
+    expect(priceChart(periods([140, 100], [100, 200]), now)).toBeNull();
+    expect(priceChart(periods([80, 200], [40, 200]), now)).toBeNull();
   });
 });

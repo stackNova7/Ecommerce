@@ -1,9 +1,15 @@
 ---
 import PincodeForm from '../../components/PincodeForm.astro';
+import PriceHistory from '../../components/PriceHistory.astro';
+import SaveButton from '../../components/SaveButton.astro';
+import StockAlert from '../../components/StockAlert.astro';
+import WhatsApp from '../../components/WhatsApp.astro';
 import { withDb } from '../../db/client.ts';
 import { findProduct, listZones } from '../../db/queries/catalogue.ts';
 import { lowestCharge } from '../../domain/delivery.ts';
 import { formatRupees } from '../../domain/money.ts';
+import { optionGroups } from '../../domain/options.ts';
+import { lowestPrice } from '../../domain/price-history.ts';
 import { priceWithDelivery } from '../../domain/price.ts';
 import { stockText } from '../../domain/stock-text.ts';
 import { t } from '../../i18n/index.ts';
@@ -21,7 +27,24 @@ const { product, zones } = found;
 const wanted = Astro.url.searchParams.get('v');
 const chosen = product.versions.find((version) => version.sku === wanted) ?? product.versions[0]!;
 const fromCharge = lowestCharge(zones) ?? 0;
-const manyColours = product.versions.length > 1;
+const groups = optionGroups(product.versions);
+
+/** What the page needs to switch to another version without asking the server. */
+const versions = product.versions.map((version) => {
+  const lowest = lowestPrice(version.history, Date.now());
+  return {
+    sku: version.sku,
+    options: version.options,
+    price: version.pricePaise,
+    mrp: version.mrpPaise,
+    lowest: version.mrpPaise && lowest !== null ? formatRupees(lowest) : null,
+    stock: stockText(version.stock),
+    soldOut: version.stock.kind === 'sold_out',
+    picture: version.picture,
+  };
+});
+const shown = versions.find((version) => version.sku === chosen.sku)!;
+const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
 
 // Search engines read this to show price and stock in results.
 const facts = {
@@ -81,35 +104,39 @@ const facts = {
     </div>
 
     <div class="words">
+      <a class="department soft" href={`/shop/${product.department.slug}`}>
+        {product.department.name}
+      </a>
       <h1>{product.name}</h1>
       <p class="soft lead">{product.description}</p>
 
-      {manyColours && (
-        <fieldset>
+      {groups.map(({ name, values }) => (
+        <fieldset data-group={name}>
           <legend>
-            {t('product.colour')}: <span data-colour>{chosen.colour}</span>
+            {t(`option.${name}`)}: <span data-picked>{chosen.options[name]}</span>
           </legend>
-          <div class="colours">
-            {product.versions.map((version) => (
-              <label title={version.colour ?? version.sku}>
+          <div class:list={['choices', { colours: values.every((item) => item.swatch) }]}>
+            {values.map(({ value, swatch }) => (
+              <label title={value}>
                 <input
                   type="radio"
-                  name="version"
-                  value={version.sku}
-                  checked={version.sku === chosen.sku}
-                  data-price={version.pricePaise}
-                  data-mrp={version.mrpPaise ?? ''}
-                  data-stock={stockText(version.stock)}
-                  data-colour-name={version.colour}
-                  data-version-picture={version.picture}
+                  name={`option-${name}`}
+                  value={value}
+                  checked={value === chosen.options[name]}
                 />
-                <i style={`--c: ${version.swatch ?? 'transparent'}`} />
-                <span class="only-readers">{version.colour}</span>
+                {values.every((item) => item.swatch) ? (
+                  <>
+                    <i style={`--c: ${swatch}`} />
+                    <span class="only-readers">{value}</span>
+                  </>
+                ) : (
+                  <span class="chip">{value}</span>
+                )}
               </label>
             ))}
           </div>
         </fieldset>
-      )}
+      ))}
 
       <table class="numbers" data-price={chosen.pricePaise}>
         <caption class="only-readers">{t('product.priceTable')}</caption>
@@ -122,6 +149,10 @@ const facts = {
               </span>
               <span data-item>{formatRupees(chosen.pricePaise)}</span>
             </td>
+          </tr>
+          <tr data-lowest-row hidden={!shown.lowest}>
+            <th scope="row">{t('product.lowest')}</th>
+            <td data-lowest>{shown.lowest}</td>
           </tr>
           <tr>
             <th scope="row" data-delivery-label>
@@ -143,21 +174,33 @@ const facts = {
         <span class="soft" data-arrives></span>
       </p>
 
+      <StockAlert sku={chosen.sku} hidden={!shown.soldOut} />
+      <SaveButton slug={product.slug} />
       <PincodeForm />
 
       <ul class="soft small facts">
         <li>{t('product.origin', { country: product.countryOfOrigin })}</li>
         {product.isReturnable && <li>{t('product.returns')}</li>}
       </ul>
+      <WhatsApp product={product.name} path={`/p/${product.slug}`} />
     </div>
   </article>
-  <script is:inline type="application/ld+json" set:html={JSON.stringify(facts).replace(/</g, '\\u003c')} />
+
+  <section class="wrap page past" aria-labelledby="history-title">
+    <h2 id="history-title">{t('history.title')}</h2>
+    {product.versions.map((version) => (
+      <PriceHistory sku={version.sku} periods={version.history} hidden={version.sku !== chosen.sku} />
+    ))}
+  </section>
+  <script is:inline type="application/json" id="versions" set:html={json(versions)} />
+  <script is:inline type="application/ld+json" set:html={json(facts)} />
 </Store>
 
 <script>
   import { onDelivery } from '../../client/delivery.ts';
   import type { DeliveryAnswer } from '../../domain/delivery.ts';
   import { formatRupees } from '../../domain/money.ts';
+  import { optionNames, pickVersion } from '../../domain/options.ts';
   import { priceWithDelivery } from '../../domain/price.ts';
   import { t } from '../../i18n/index.ts';
 
@@ -203,26 +246,54 @@ const facts = {
     button.addEventListener('click', () => showPicture(button.dataset['show']!));
   }
 
-  function showVersion(input: HTMLInputElement) {
-    const { price, mrp, stock, colourName, versionPicture } = input.dataset;
-    table.dataset['price'] = price!;
-    const mrpLine = table.querySelector<HTMLElement>('[data-mrp]')!;
-    mrpLine.hidden = !mrp;
-    mrpLine.textContent = mrp ? t('product.mrp', { price: formatRupees(Number(mrp)) }) : '';
-    product.querySelector('.state [data-stock]')!.textContent = stock!;
-    product.querySelector('legend [data-colour]')!.textContent = colourName!;
-    showPicture(versionPicture!);
+  type Version = {
+    sku: string;
+    options: Record<string, string>;
+    price: number;
+    mrp: number | null;
+    lowest: string | null;
+    stock: string;
+    soldOut: boolean;
+    picture: number;
+  };
+  const versions = JSON.parse(document.getElementById('versions')!.textContent!) as Version[];
+  const radios = [...product.querySelectorAll<HTMLInputElement>('[data-group] input')];
+  let current =
+    versions.find((version) => version.sku === new URLSearchParams(location.search).get('v')) ?? versions[0]!;
+
+  function showVersion(version: Version) {
+    current = version;
+    table.dataset['price'] = String(version.price);
+    part('mrp').hidden = !version.mrp;
+    part('mrp').textContent = version.mrp ? t('product.mrp', { price: formatRupees(version.mrp) }) : '';
+    part('lowest-row').hidden = !version.lowest;
+    part('lowest').textContent = version.lowest ?? '';
+    part('stock').textContent = version.stock;
+    for (const group of product.querySelectorAll<HTMLElement>('[data-group]')) {
+      const picked = version.options[group.dataset['group']!] ?? '';
+      group.querySelector('[data-picked]')!.textContent = picked;
+      for (const input of group.querySelectorAll('input')) input.checked = input.value === picked;
+    }
+    for (const history of document.querySelectorAll<HTMLElement>('[data-history]')) {
+      history.hidden = history.dataset['history'] !== version.sku;
+    }
+    const alert = part('alert') as HTMLFormElement;
+    alert.hidden = !version.soldOut;
+    alert.dataset['alert'] = version.sku;
+    alert.reset();
+    showPicture(String(version.picture));
     showPrice();
   }
 
-  for (const input of product.querySelectorAll<HTMLInputElement>('input[name=version]')) {
+  for (const input of radios) {
     input.addEventListener('change', () => {
-      showVersion(input);
-      history.replaceState(null, '', `?v=${encodeURIComponent(input.value)}`);
+      const name = optionNames.find((option) => input.name === `option-${option}`)!;
+      showVersion(pickVersion(versions, current, name, input.value));
+      history.replaceState(null, '', `?v=${encodeURIComponent(current.sku)}`);
     });
-    // A browser can restore an earlier choice when someone comes back to the page.
-    if (input.checked && !input.defaultChecked) showVersion(input);
   }
+  // A browser can restore an earlier choice when someone comes back to the page.
+  if (radios.some((input) => input.checked !== input.defaultChecked)) showVersion(current);
 
   onDelivery((answer) => {
     delivery = answer;
@@ -254,6 +325,7 @@ const facts = {
     left: 0;
     bottom: 0;
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     padding: clamp(14px, 2vw, 28px);
   }
@@ -291,8 +363,52 @@ const facts = {
     padding: 0;
     font-size: 15px;
   }
-  .colours {
+  .department {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    text-decoration: none;
+  }
+  .department:hover {
+    color: var(--ink);
+  }
+  .past {
+    padding-top: clamp(48px, 6vw, 90px);
+  }
+  .past h2 {
+    margin-bottom: clamp(24px, 3vw, 40px);
+  }
+  .choices {
     display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 6px 0 18px;
+  }
+  .choices label {
+    position: relative;
+    cursor: pointer;
+  }
+  .chip {
+    display: grid;
+    place-items: center;
+    min-width: 52px;
+    min-height: 46px;
+    padding: 2px 16px 0;
+    border: 1px solid var(--field-line);
+    border-radius: var(--radius);
+  }
+  .chip:hover {
+    border-color: var(--ink);
+  }
+  input:checked + .chip {
+    border-color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--ink);
+  }
+  input:focus-visible + .chip {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+  .choices.colours {
     gap: 4px;
     margin: 4px 0 14px -7px;
   }
@@ -302,9 +418,8 @@ const facts = {
     place-items: center;
     width: 46px;
     height: 46px;
-    cursor: pointer;
   }
-  .colours input {
+  .choices input {
     position: absolute;
     inset: 0;
     width: 100%;
