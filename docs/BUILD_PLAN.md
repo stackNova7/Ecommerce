@@ -50,7 +50,7 @@ Work can start with the defaults. They are settings, so changing one later does 
 
 ```
 Browser
-  |-- static files (free, unlimited): admin, checkout, account, images, scripts
+  |-- static files (free, unlimited): images, scripts, styles, fonts
   |-- Cloudflare Worker
         |-- store pages  (Astro)
         |-- /api/*       (Hono)
@@ -64,8 +64,12 @@ Browser
 
 **The 10 ms processor limit.** Waiting for the database does not count, only computing does. So:
 
-- Admin, checkout and account are static files that call the API.
-- Product pages are the same for every visitor. The browser adds the delivery charge for the shopper's pincode, so pages can be cached.
+- Product pages are the same for every visitor. The browser adds the delivery charge for the shopper's pincode.
+- Finished catalogue pages are kept for a minute and handed out as copies, so a busy page is built once and not for each visitor (`src/services/page-store.ts`).
+- Admin, checkout and account send a small page. The browser then loads the data from the API. The server checks who is asking both times.
+- Cloudflare's "Workers Cache" is not used, because switching it on makes image and script requests count towards the 100,000 a day.
+
+Measured on the owner's laptop on 31 December 2026 with `scripts/processor-time.ts`: about 7 ms for a kept page and 20 to 33 ms for a page built afresh, both including about 4 ms for receiving and answering. Opening a database connection is the largest part. Cloudflare allows a page to run over now and then, but not all the time, and its processors differ from the laptop's. The test site decides whether more is needed. Kept pages work only on an own domain, not on the free `workers.dev` address, so the test site shows the slower case.
 - Photos upload from the browser straight to Cloudinary, with a signature from the server.
 - Spreadsheets are read in the browser and sent in batches of 50 rows.
 - Invoices are print-ready pages that the browser saves as PDF.
@@ -75,12 +79,13 @@ Browser
 
 | Tool | Version | Note |
 |---|---|---|
-| Node.js | 26 LTS | Node 25, installed on the owner's laptop, no longer gets updates and the test tool does not support it |
+| Node.js | 26 LTS | Node 25, installed on the owner's laptop, works but no longer gets updates |
 | TypeScript | 6.0 | Astro's checker does not accept version 7 yet |
 | Astro / Cloudflare adapter | 7.5 / 15 | |
 | React, Hono | 19, 5 | |
 | Drizzle ORM, Better Auth | 0.45, 1.7 | |
-| Vitest, Playwright | 5, 1.66 | |
+| Vitest, Playwright | 4, 1.66 | Vitest 5 does not run on Node 25 |
+| Cloudflare tool | `cf` 1.4 | Replaces Wrangler. Settings are in `cloudflare.config.ts` |
 | Postgres on the laptop | Docker, same main version as Supabase | |
 
 Exact versions are locked in the project.
@@ -272,12 +277,12 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 
 ### Stage 1: Foundation
 
-- [ ] Project setup, formatting, type checks, tests on every push
-- [ ] Catalogue, stock and user tables, with sample products
-- [ ] Theme file, basic components, page frame
-- [ ] Product page read from the database, with pincode and final price
-- [ ] Login by email code, owner role, an admin page only staff can open
-- [ ] Test site online
+- [x] Project setup, formatting, type checks, tests on every push
+- [x] Catalogue, stock and user tables, with sample products
+- [x] Theme file, basic components, page frame
+- [x] Product page read from the database, with pincode and final price
+- [x] Login by email code, owner role, an admin page only staff can open
+- [ ] Test site online (needs the owner's Cloudflare, Supabase and Brevo accounts)
 
 **Done when:** the test site shows a product from Supabase, a non-staff user cannot open admin, and 500 page loads stay under 10 ms of processor time. If they do not, product pages are built ahead as static files and refreshed when a product changes.
 
@@ -389,7 +394,7 @@ Admin shows daily use, so a limit is seen before it is reached.
 
 - **Private is recommended.** It will hold business code, and nightly backups are stored with it. Backups are encrypted, but files stored by a public repository's jobs can be downloaded by other GitHub users.
 - A private repository on the free plan gets about 2,000 minutes of automatic runs a month and 500 MB of storage. Backups are kept for 14 days.
-- Commits go to `main` in the owner's name after the owner approves a stage.
+- Every finished change goes straight to `main` in the owner's name. The tests run on GitHub after each push.
 - Never committed: secret keys, customer data, backups, real invoices.
 
 ## 14. Setup for the owner

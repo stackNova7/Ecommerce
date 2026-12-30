@@ -4,7 +4,7 @@
 
 A general store for India: many product types, one seller at launch, prices in rupees, delivery by pincode. It uses free services only.
 
-**Status:** building stage 1 of 7, the foundation. It runs on a laptop and is not online yet.
+**Status:** the foundation (stage 1 of 7) runs on a laptop. The catalogue (stage 2) is being built. Nothing is online yet.
 
 | File                                         | What it holds                                                  |
 | -------------------------------------------- | -------------------------------------------------------------- |
