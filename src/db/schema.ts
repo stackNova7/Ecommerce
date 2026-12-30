@@ -1,4 +1,4 @@
-import { relations, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
@@ -318,29 +318,3 @@ export const devEmails = pgTable('dev_emails', {
   body: text('body').notNull(),
   createdAt: time('created_at').notNull().defaultNow(),
 });
-
-/* How tables join */
-
-export const productRelations = relations(products, ({ one, many }) => ({
-  seller: one(sellers, { fields: [products.sellerId], references: [sellers.id] }),
-  category: one(categories, { fields: [products.categoryId], references: [categories.id] }),
-  variants: many(variants),
-  images: many(images),
-}));
-
-export const variantRelations = relations(variants, ({ one }) => ({
-  product: one(products, { fields: [variants.productId], references: [products.id] }),
-  stock: one(stock, { fields: [variants.id], references: [stock.variantId] }),
-}));
-
-export const imageRelations = relations(images, ({ one }) => ({
-  product: one(products, { fields: [images.productId], references: [products.id] }),
-}));
-
-export const zoneRelations = relations(deliveryZones, ({ many }) => ({
-  prefixes: many(deliveryPrefixes),
-}));
-
-export const prefixRelations = relations(deliveryPrefixes, ({ one }) => ({
-  zone: one(deliveryZones, { fields: [deliveryPrefixes.zoneId], references: [deliveryZones.id] }),
-}));

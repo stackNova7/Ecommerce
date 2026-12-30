@@ -2,14 +2,13 @@
 import Button from '../components/ui/Button.astro';
 import Field from '../components/ui/Field.astro';
 import { findViewer, staffAccess } from '../auth/viewer.ts';
-import { withDb } from '../db/client.ts';
 import { safeNext } from '../domain/links.ts';
 import { t } from '../i18n/index.ts';
 import Store from '../layouts/Store.astro';
 import { settings } from '../server.ts';
 
 const next = safeNext(Astro.url.searchParams.get('next'));
-const viewer = await withDb(settings.DB, (db) => findViewer(db, settings, Astro.request.headers));
+const viewer = await findViewer(settings, Astro.request.headers);
 const staffAgain = next.startsWith('/admin') && staffAccess(viewer) === 'sign_in_again';
 if (viewer && !staffAgain) return Astro.redirect(next);
 

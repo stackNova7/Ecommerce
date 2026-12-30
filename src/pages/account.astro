@@ -2,12 +2,11 @@
 import SignOut from '../components/SignOut.astro';
 import Button from '../components/ui/Button.astro';
 import { findViewer } from '../auth/viewer.ts';
-import { withDb } from '../db/client.ts';
 import { t } from '../i18n/index.ts';
 import Store from '../layouts/Store.astro';
 import { settings } from '../server.ts';
 
-const viewer = await withDb(settings.DB, (db) => findViewer(db, settings, Astro.request.headers));
+const viewer = await findViewer(settings, Astro.request.headers);
 if (!viewer) return Astro.redirect('/login?next=/account');
 Astro.response.headers.set('cache-control', 'private, no-store');
 ---

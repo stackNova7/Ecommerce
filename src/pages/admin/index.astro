@@ -3,12 +3,11 @@ import SignOut from '../../components/SignOut.astro';
 import StockTable from '../../components/admin/StockTable.tsx';
 import Button from '../../components/ui/Button.astro';
 import { findViewer, staffAccess } from '../../auth/viewer.ts';
-import { withDb } from '../../db/client.ts';
 import { t } from '../../i18n/index.ts';
 import Store from '../../layouts/Store.astro';
 import { settings } from '../../server.ts';
 
-const viewer = await withDb(settings.DB, (db) => findViewer(db, settings, Astro.request.headers));
+const viewer = await findViewer(settings, Astro.request.headers);
 const access = staffAccess(viewer);
 if (access === 'sign_in' || access === 'sign_in_again') return Astro.redirect('/login?next=/admin');
 if (access === 'not_staff') Astro.response.status = 403;

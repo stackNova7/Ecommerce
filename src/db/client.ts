@@ -1,8 +1,7 @@
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Client } from 'pg';
-import * as schema from './schema.ts';
 
-export type Db = NodePgDatabase<typeof schema>;
+export type Db = NodePgDatabase;
 
 /** Opens one connection for one piece of work, then closes it. Hyperdrive makes this cheap online. */
 export async function withDb<T>(
@@ -12,7 +11,7 @@ export async function withDb<T>(
   const client = new Client({ connectionString: source.connectionString });
   await client.connect();
   try {
-    return await work(drizzle(client, { schema }));
+    return await work(drizzle(client));
   } finally {
     await client.end();
   }

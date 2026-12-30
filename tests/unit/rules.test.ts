@@ -3,6 +3,7 @@ import { staffAccess, type Viewer } from '../../src/auth/viewer.ts';
 import { cleanPincode, findDelivery, lowestCharge, type Zone } from '../../src/domain/delivery.ts';
 import { safeNext } from '../../src/domain/links.ts';
 import { formatRupees } from '../../src/domain/money.ts';
+import { pageKey } from '../../src/domain/page-key.ts';
 import { mayShowGst, priceWithDelivery } from '../../src/domain/price.ts';
 import { stockState } from '../../src/domain/stock.ts';
 import { stockText } from '../../src/domain/stock-text.ts';
@@ -115,5 +116,34 @@ describe('wording', () => {
   it('fills in values and leaves unknown ones visible', () => {
     expect(t('product.few', { left: 0 })).toBe('Only 0 left');
     expect(t('product.few')).toBe('Only {left} left');
+  });
+});
+
+describe('pages kept for a minute', () => {
+  const site = 'https://zuno.example';
+  const key = (path: string, method = 'GET') => pageKey(method, site + path, 'r1');
+
+  it.each([
+    '/account',
+    '/admin',
+    '/login',
+    '/api/admin/stock',
+    '/dev/emails',
+    '/p/',
+    '/p/a/b',
+    '/api/login/code',
+  ])('never keeps %s', (path) => expect(key(path)).toBeNull());
+  it('keeps only pages that were read, not sent', () => {
+    expect(key('/', 'POST')).toBeNull();
+    expect(key('/', 'HEAD')).toBeNull();
+  });
+  it('shares one copy however the visitor arrived', () => {
+    expect(key('/p/table-lamp?utm_source=ad&x=1')).toBe(key('/p/table-lamp'));
+    expect(key('/?v=BTL-1L-MOS')).toBe(key('/'));
+    expect(key('/p/bottle?v=<script>')).toBe(key('/p/bottle'));
+  });
+  it('separates versions, products and releases', () => {
+    const keys = [key('/'), key('/p/a'), key('/p/b'), key('/p/a?v=X-1'), pageKey('GET', site + '/p/a', 'r2')];
+    expect(new Set(keys).size).toBe(5);
   });
 });

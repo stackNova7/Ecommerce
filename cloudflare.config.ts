@@ -21,6 +21,7 @@ export default defineConfig(({ mode }) => {
         APP_ENV: bindings.text(copy),
         SITE_URL: bindings.text(process.env.SITE_URL ?? 'http://localhost:4321'),
         TURNSTILE_SITE_KEY: bindings.text(process.env.TURNSTILE_SITE_KEY ?? ''),
+        RELEASE: bindings.versionMetadata(),
         // Remembers reads for 60 seconds. Catalogue pages only.
         DB_CACHED: bindings.hyperdrive({
           id: process.env.HYPERDRIVE_CACHED_ID ?? 'not-set',

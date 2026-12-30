@@ -9,7 +9,7 @@ import type { ApiEnv } from './types.ts';
 /** Every admin route names the roles that may use it. The page hiding a button is not enough. */
 export const staffOnly = (...roles: StaffRole[]) =>
   defineMiddleware<ApiEnv>(async (c, next) => {
-    const viewer = await withDb(c.env.DB, (db) => findViewer(db, c.env, c.req.raw.headers));
+    const viewer = await findViewer(c.env, c.req.raw.headers);
     const access = staffAccess(viewer);
     if (access === 'sign_in' || access === 'sign_in_again') return problem(c, 401, 'signIn');
     if (access === 'not_staff' || !viewer?.role || !roles.includes(viewer.role)) {

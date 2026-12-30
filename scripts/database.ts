@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Client } from 'pg';
-import * as schema from '../src/db/schema.ts';
 
 /** The owner's connection: it can change tables. The store itself never uses it. */
 export const adminUrl = process.env.DATABASE_URL ?? 'postgres://zuno:zuno@127.0.0.1:5433/zuno';
@@ -12,7 +11,7 @@ export const isLaptop = (url: string) => ['localhost', '127.0.0.1'].includes(new
 export async function connect(url = adminUrl) {
   const client = new Client({ connectionString: url });
   await client.connect();
-  return { client, db: drizzle(client, { schema }) };
+  return { client, db: drizzle(client) };
 }
 
 export async function prepareDatabase(url = adminUrl) {
