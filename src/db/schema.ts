@@ -1,0 +1,346 @@
+import { relations, sql } from 'drizzle-orm';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+// Money is always a whole number of paise.
+
+const id = () => uuid('id').primaryKey().defaultRandom();
+const time = (name: string) => timestamp(name, { withTimezone: true });
+const stamps = {
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at')
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+};
+
+/* Catalogue */
+
+export const productStatus = pgEnum('product_status', ['draft', 'live', 'archived']);
+
+export const sellers = pgTable('sellers', {
+  id: id(),
+  name: text('name').notNull(),
+  legalName: text('legal_name'),
+  address: text('address'),
+  state: text('state'),
+  /** Empty until GST registration. While empty, the store may not mention GST. */
+  gstin: text('gstin'),
+  ...stamps,
+});
+
+export const categories = pgTable('categories', {
+  id: id(),
+  parentId: uuid('parent_id'),
+  slug: text('slug').notNull().unique(),
+  nameEn: text('name_en').notNull(),
+  nameHi: text('name_hi'),
+  position: integer('position').notNull().default(0),
+  ...stamps,
+});
+
+export const categoryAttributes = pgTable(
+  'category_attributes',
+  {
+    id: id(),
+    categoryId: uuid('category_id')
+      .notNull()
+      .references(() => categories.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    labelEn: text('label_en').notNull(),
+    labelHi: text('label_hi'),
+    type: text('type', { enum: ['text', 'number', 'choice', 'yes_no'] }).notNull(),
+    unit: text('unit'),
+    choices: jsonb('choices').$type<string[]>(),
+    isFilter: boolean('is_filter').notNull().default(false),
+    ...stamps,
+  },
+  (t) => [uniqueIndex('category_attributes_key').on(t.categoryId, t.key)],
+);
+
+export const products = pgTable(
+  'products',
+  {
+    id: id(),
+    sellerId: uuid('seller_id')
+      .notNull()
+      .references(() => sellers.id),
+    categoryId: uuid('category_id')
+      .notNull()
+      .references(() => categories.id),
+    slug: text('slug').notNull().unique(),
+    nameEn: text('name_en').notNull(),
+    nameHi: text('name_hi'),
+    descriptionEn: text('description_en').notNull().default(''),
+    descriptionHi: text('description_hi'),
+    attributes: jsonb('attributes').$type<Record<string, string | number | boolean>>(),
+    countryOfOrigin: text('country_of_origin').notNull(),
+    hsnCode: text('hsn_code'),
+    gstRatePercent: smallint('gst_rate_percent'),
+    isReturnable: boolean('is_returnable').notNull().default(true),
+    status: productStatus('status').notNull().default('draft'),
+    ...stamps,
+  },
+  (t) => [index('products_category').on(t.categoryId), index('products_status').on(t.status)],
+);
+
+export const variants = pgTable(
+  'variants',
+  {
+    id: id(),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    sku: text('sku').notNull().unique(),
+    /** For example { "colour": "Blue" }. Empty when the product has one version. */
+    options: jsonb('options').$type<Record<string, string>>().notNull().default({}),
+    /** Colour for the round picker, when the option is a colour. */
+    swatch: text('swatch'),
+    pricePaise: integer('price_paise').notNull(),
+    mrpPaise: integer('mrp_paise'),
+    weightGrams: integer('weight_grams'),
+    position: integer('position').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+    ...stamps,
+  },
+  (t) => [
+    index('variants_product').on(t.productId),
+    check('variants_price_positive', sql`${t.pricePaise} > 0`),
+    check('variants_mrp_not_below_price', sql`${t.mrpPaise} is null or ${t.mrpPaise} >= ${t.pricePaise}`),
+  ],
+);
+
+export const images = pgTable(
+  'images',
+  {
+    id: id(),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    /** Set when the picture shows one version only, such as one colour. */
+    variantId: uuid('variant_id').references(() => variants.id, { onDelete: 'cascade' }),
+    /** A Cloudinary id, or a path that starts with "/" for a file in this project. */
+    source: text('source').notNull(),
+    altEn: text('alt_en').notNull(),
+    altHi: text('alt_hi'),
+    position: integer('position').notNull().default(0),
+    ...stamps,
+  },
+  (t) => [index('images_product').on(t.productId)],
+);
+
+/** Written by a database trigger whenever a price changes, never by the store itself. */
+export const priceHistory = pgTable(
+  'price_history',
+  {
+    id: id(),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variants.id, { onDelete: 'cascade' }),
+    pricePaise: integer('price_paise').notNull(),
+    startsAt: time('starts_at').notNull().defaultNow(),
+    endsAt: time('ends_at'),
+  },
+  (t) => [
+    index('price_history_variant').on(t.variantId, t.startsAt),
+    uniqueIndex('price_history_one_open')
+      .on(t.variantId)
+      .where(sql`${t.endsAt} is null`),
+  ],
+);
+
+/* Stock */
+
+export const stock = pgTable(
+  'stock',
+  {
+    variantId: uuid('variant_id')
+      .primaryKey()
+      .references(() => variants.id, { onDelete: 'cascade' }),
+    onHand: integer('on_hand').notNull().default(0),
+    reserved: integer('reserved').notNull().default(0),
+    lowAt: integer('low_at').notNull().default(5),
+    ...stamps,
+  },
+  (t) => [
+    check('stock_reserved_not_negative', sql`${t.reserved} >= 0`),
+    check('stock_covers_reserved', sql`${t.onHand} >= ${t.reserved}`),
+  ],
+);
+
+export const stockMovements = pgTable(
+  'stock_movements',
+  {
+    id: id(),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variants.id),
+    change: integer('change').notNull(),
+    reason: text('reason', {
+      enum: ['received', 'sold', 'returned', 'damaged', 'corrected'],
+    }).notNull(),
+    orderId: uuid('order_id'),
+    userId: uuid('user_id'),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('stock_movements_variant').on(t.variantId, t.createdAt)],
+);
+
+/* Delivery */
+
+export const deliveryZones = pgTable('delivery_zones', {
+  id: id(),
+  name: text('name').notNull(),
+  chargePaise: integer('charge_paise').notNull(),
+  daysMin: smallint('days_min').notNull(),
+  daysMax: smallint('days_max').notNull(),
+  cashAllowed: boolean('cash_allowed').notNull().default(true),
+  isActive: boolean('is_active').notNull().default(true),
+  ...stamps,
+});
+
+/** The longest matching beginning of a pincode decides the zone. */
+export const deliveryPrefixes = pgTable(
+  'delivery_prefixes',
+  {
+    prefix: text('prefix').primaryKey(),
+    zoneId: uuid('zone_id')
+      .notNull()
+      .references(() => deliveryZones.id, { onDelete: 'cascade' }),
+  },
+  (t) => [check('delivery_prefixes_digits', sql`${t.prefix} ~ '^[1-9][0-9]{0,5}$'`)],
+);
+
+/* People. The first four tables follow the login library, Better Auth. */
+
+export const users = pgTable('users', {
+  id: id(),
+  name: text('name').notNull().default(''),
+  email: text('email').notNull().unique(),
+  emailVerified: boolean('email_verified').notNull().default(false),
+  image: text('image'),
+  ...stamps,
+});
+
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: id(),
+    token: text('token').notNull().unique(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: time('expires_at').notNull(),
+    ipAddress: text('ip_address'),
+    userAgent: text('user_agent'),
+    ...stamps,
+  },
+  (t) => [index('sessions_user').on(t.userId)],
+);
+
+export const accounts = pgTable(
+  'accounts',
+  {
+    id: id(),
+    accountId: text('account_id').notNull(),
+    providerId: text('provider_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    accessToken: text('access_token'),
+    refreshToken: text('refresh_token'),
+    idToken: text('id_token'),
+    accessTokenExpiresAt: time('access_token_expires_at'),
+    refreshTokenExpiresAt: time('refresh_token_expires_at'),
+    scope: text('scope'),
+    password: text('password'),
+    ...stamps,
+  },
+  (t) => [index('accounts_user').on(t.userId)],
+);
+
+export const verifications = pgTable(
+  'verifications',
+  {
+    id: id(),
+    identifier: text('identifier').notNull(),
+    value: text('value').notNull(),
+    expiresAt: time('expires_at').notNull(),
+    ...stamps,
+  },
+  (t) => [index('verifications_identifier').on(t.identifier)],
+);
+
+export const staffRoles = pgTable(
+  'staff_roles',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['owner', 'packer', 'support'] }).notNull(),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId] })],
+);
+
+/* Running the store */
+
+export const rateLimits = pgTable('rate_limits', {
+  key: text('key').primaryKey(),
+  count: integer('count').notNull(),
+  windowStart: time('window_start').notNull(),
+});
+
+export const settings = pgTable('settings', {
+  name: text('name').primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedAt: stamps.updatedAt,
+});
+
+/** Laptop only: emails are kept here and shown on screen, never sent. */
+export const devEmails = pgTable('dev_emails', {
+  id: id(),
+  recipient: text('recipient').notNull(),
+  subject: text('subject').notNull(),
+  body: text('body').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+});
+
+/* How tables join */
+
+export const productRelations = relations(products, ({ one, many }) => ({
+  seller: one(sellers, { fields: [products.sellerId], references: [sellers.id] }),
+  category: one(categories, { fields: [products.categoryId], references: [categories.id] }),
+  variants: many(variants),
+  images: many(images),
+}));
+
+export const variantRelations = relations(variants, ({ one }) => ({
+  product: one(products, { fields: [variants.productId], references: [products.id] }),
+  stock: one(stock, { fields: [variants.id], references: [stock.variantId] }),
+}));
+
+export const imageRelations = relations(images, ({ one }) => ({
+  product: one(products, { fields: [images.productId], references: [products.id] }),
+}));
+
+export const zoneRelations = relations(deliveryZones, ({ many }) => ({
+  prefixes: many(deliveryPrefixes),
+}));
+
+export const prefixRelations = relations(deliveryPrefixes, ({ one }) => ({
+  zone: one(deliveryZones, { fields: [deliveryPrefixes.zoneId], references: [deliveryZones.id] }),
+}));
