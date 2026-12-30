@@ -1,0 +1,158 @@
+---
+import '../styles/base.css';
+import { t } from '../i18n/index.ts';
+import { settings } from '../server.ts';
+
+type Props = {
+  title?: string;
+  description?: string;
+  image?: string;
+  overPicture?: boolean;
+  findable?: boolean;
+};
+const { title, description, image, overPicture = false, findable = false } = Astro.props;
+const name = t('brand.name');
+const tagline = t('brand.tagline');
+const fullTitle = title ? `${title} | ${name}` : `${name}: ${tagline}`;
+const address = new URL(Astro.url.pathname, settings.SITE_URL).href;
+---
+
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    {description && <meta name="description" content={description} />}
+    <meta name="theme-color" content="#0e0f10" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    {findable ? (
+      <>
+        <link rel="canonical" href={address} />
+        <meta property="og:title" content={fullTitle} />
+        <meta property="og:url" content={address} />
+        {description && <meta property="og:description" content={description} />}
+        {image && <meta property="og:image" content={new URL(image, settings.SITE_URL).href} />}
+      </>
+    ) : (
+      <meta name="robots" content="noindex" />
+    )}
+  </head>
+  <body>
+    <a class="skip" href="#content">
+      {t('nav.skip')}
+    </a>
+    <header class:list={['header', { over: overPicture }]}>
+      <div class="wrap">
+        <a class="logo" href="/">
+          {name}
+        </a>
+        <nav aria-label="Main">
+          <a href="/#products">{t('nav.products')}</a>
+          <a href="/account">{t('nav.account')}</a>
+        </nav>
+      </div>
+    </header>
+    <main id="content" tabindex="-1">
+      <slot />
+    </main>
+    <footer>
+      <div class="wrap">
+        {settings.APP_ENV !== 'live' && <p class="test">{t('test.banner')}</p>}
+        <dl>
+          <div>
+            <dt>{t('footer.company')}</dt>
+            <dd>{t('footer.companyText')}</dd>
+          </div>
+          <div>
+            <dt>{t('footer.care')}</dt>
+            <dd>{t('footer.careText')}</dd>
+          </div>
+          <div>
+            <dt>{t('footer.grievance')}</dt>
+            <dd>{t('footer.grievanceText')}</dd>
+          </div>
+        </dl>
+      </div>
+    </footer>
+  </body>
+</html>
+
+<style>
+  .skip {
+    position: fixed;
+    z-index: 20;
+    top: 12px;
+    left: 12px;
+    padding: 10px 16px 8px;
+    border-radius: var(--radius);
+    background: var(--action);
+    color: var(--on-action);
+    transform: translateY(-80px);
+  }
+  .skip:focus {
+    transform: none;
+  }
+  main:focus {
+    outline: none;
+  }
+  .header {
+    position: relative;
+    z-index: 10;
+    height: var(--header);
+  }
+  .header.over {
+    margin-bottom: calc(var(--header) * -1);
+  }
+  .header .wrap {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .header a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    text-decoration: none;
+  }
+  .logo {
+    font-size: 25px;
+    font-weight: 600;
+    font-stretch: 112%;
+  }
+  nav {
+    display: flex;
+    gap: clamp(16px, 2.4vw, 36px);
+  }
+  nav a {
+    font-size: 16px;
+    text-underline-offset: 6px;
+  }
+  nav a:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+  }
+  footer {
+    border-top: 1px solid var(--line);
+    padding-block: 36px 44px;
+    font-size: 15px;
+  }
+  footer .test {
+    margin-bottom: 24px;
+  }
+  footer dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px 48px;
+  }
+  footer dd {
+    color: var(--ink-soft);
+  }
+  @media (max-width: 700px) {
+    footer dl {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

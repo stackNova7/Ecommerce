@@ -1,0 +1,52 @@
+---
+import { desc } from 'drizzle-orm';
+import { withDb } from '../../db/client.ts';
+import { devEmails } from '../../db/schema.ts';
+import { t } from '../../i18n/index.ts';
+import Store from '../../layouts/Store.astro';
+import { settings } from '../../server.ts';
+
+// Shows sign-in codes, so it exists only on the laptop.
+if (settings.APP_ENV !== 'local') return Astro.rewrite('/404');
+const emails = await withDb(settings.DB, (db) =>
+  db.select().from(devEmails).orderBy(desc(devEmails.createdAt)).limit(20),
+);
+Astro.response.headers.set('cache-control', 'private, no-store');
+---
+
+<Store title={t('dev.title')}>
+  <div class="wrap page">
+    <h1>{t('dev.title')}</h1>
+    {emails.length === 0 && <p class="soft">{t('dev.empty')}</p>}
+    <ul>
+      {emails.map((email) => (
+        <li>
+          <h2>{email.subject}</h2>
+          <p class="soft small">
+            {email.recipient}, {email.createdAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+          </p>
+          <p class="body">{email.body}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+</Store>
+
+<style>
+  li {
+    padding-block: 24px;
+    border-top: 1px solid var(--line);
+  }
+  ul {
+    margin-top: 28px;
+  }
+  h2 {
+    font-size: 23px;
+    line-height: 1.3;
+    letter-spacing: 0;
+  }
+  .body {
+    margin-top: 10px;
+    white-space: pre-line;
+  }
+</style>

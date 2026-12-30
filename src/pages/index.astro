@@ -1,0 +1,104 @@
+---
+import { withDb } from '../db/client.ts';
+import { listProducts } from '../db/queries/catalogue.ts';
+import PincodeForm from '../components/PincodeForm.astro';
+import ProductCard from '../components/ProductCard.astro';
+import { t } from '../i18n/index.ts';
+import Store from '../layouts/Store.astro';
+import { settings } from '../server.ts';
+
+const products = await withDb(settings.DB_CACHED, listProducts);
+---
+
+<Store description={t('home.description')} overPicture findable>
+  <section class="hero">
+    <picture>
+      <source media="(max-width: 1000px)" srcset="/samples/hero-on-m.webp" />
+      <img src="/samples/hero-on.webp" alt="" fetchpriority="high" />
+    </picture>
+    <div class="wrap">
+      <h1>{t('brand.tagline')}</h1>
+      <p class="lead">{t('home.lead')}</p>
+      <PincodeForm />
+    </div>
+  </section>
+
+  <section class="wrap page" id="products" aria-labelledby="products-title">
+    <h2 id="products-title">{t('home.products')}</h2>
+    {products.length ? (
+      <ul class="grid">
+        {products.map((product) => (
+          <li>
+            <ProductCard product={product} />
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="soft">{t('home.empty')}</p>
+    )}
+  </section>
+</Store>
+
+<style>
+  .hero {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: min(100svh, 940px);
+    overflow: hidden;
+    background: #0a0504;
+  }
+  .hero img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 72% 60%;
+  }
+  .hero .wrap {
+    position: relative;
+    padding-block: calc(var(--header) + 24px) 48px;
+  }
+  .hero h1 {
+    max-width: 6em;
+    font-size: clamp(46px, 7.1vw, 112px);
+    line-height: 0.94;
+    letter-spacing: -0.04em;
+  }
+  .lead {
+    max-width: 23em;
+    margin-block: clamp(18px, 2vw, 28px) clamp(22px, 2.4vw, 34px);
+    font-size: clamp(18px, 1.45vw, 22px);
+    line-height: 1.42;
+    text-wrap: balance;
+  }
+  .hero :global(label) {
+    color: var(--ink);
+  }
+  .hero :global(input),
+  .hero :global(.button.quiet) {
+    background: rgb(10 5 4 / 0.55);
+  }
+  h2 {
+    margin-bottom: clamp(24px, 3vw, 44px);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(28px, 3vw, 48px) clamp(12px, 1.6vw, 26px);
+  }
+  @media (max-width: 900px) {
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 1000px) {
+    .hero {
+      align-items: flex-start;
+    }
+    .hero img {
+      object-position: 50% 100%;
+    }
+  }
+</style>

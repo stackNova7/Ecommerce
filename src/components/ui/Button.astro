@@ -1,0 +1,16 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+
+type Props = HTMLAttributes<'button'> & HTMLAttributes<'a'> & { quiet?: boolean };
+const { quiet = false, href, type = 'button', ...rest } = Astro.props;
+---
+
+{href ? (
+  <a class:list={['button', { quiet }]} href={href} {...rest}>
+    <slot />
+  </a>
+) : (
+  <button class:list={['button', { quiet }]} type={type as 'button'} {...rest}>
+    <slot />
+  </button>
+)}

@@ -1,0 +1,38 @@
+---
+import SignOut from '../components/SignOut.astro';
+import Button from '../components/ui/Button.astro';
+import { findViewer } from '../auth/viewer.ts';
+import { withDb } from '../db/client.ts';
+import { t } from '../i18n/index.ts';
+import Store from '../layouts/Store.astro';
+import { settings } from '../server.ts';
+
+const viewer = await withDb(settings.DB, (db) => findViewer(db, settings, Astro.request.headers));
+if (!viewer) return Astro.redirect('/login?next=/account');
+Astro.response.headers.set('cache-control', 'private, no-store');
+---
+
+<Store title={t('account.title')}>
+  <div class="wrap page">
+    <h1>{t('account.title')}</h1>
+    <p class="soft">{t('account.signedIn', { email: viewer.email })}</p>
+    <p>{t('account.empty')}</p>
+    <div class="actions">
+      {viewer.role && <Button href="/admin">{t('account.admin')}</Button>}
+      <SignOut />
+    </div>
+  </div>
+</Store>
+
+<style>
+  p {
+    margin-top: 14px;
+    overflow-wrap: anywhere;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 28px;
+  }
+</style>

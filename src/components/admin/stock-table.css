@@ -1,0 +1,55 @@
+.stock-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  max-width: 640px;
+  margin-bottom: 32px;
+}
+.stock-counts div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.stock-counts dt {
+  color: var(--ink-soft);
+}
+.stock-counts dd {
+  font-size: 52px;
+  font-weight: 480;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.stock-scroll {
+  overflow-x: auto;
+}
+.stock-table {
+  width: 100%;
+  min-width: 860px;
+  border-collapse: collapse;
+}
+.stock-table th,
+.stock-table td {
+  padding: 11px 24px 11px 0;
+  text-align: left;
+  font-weight: 400;
+}
+.stock-table thead th {
+  font-size: 15px;
+  color: var(--ink-soft);
+}
+.stock-table tbody tr {
+  border-top: 1px solid var(--line);
+}
+.stock-table .right {
+  text-align: right;
+}
+.stock-table a {
+  display: inline-block;
+  padding-block: 10px;
+  text-decoration: none;
+}
+.stock-table a:hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}

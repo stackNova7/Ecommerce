@@ -1,0 +1,25 @@
+/*
+  The look of the store lives in this file and in src/components/ui.
+  The final design replaces these values in stage 5. Pages use the names, never raw colours.
+*/
+:root {
+  --ground: #0e0f10;
+  --raised: #17191b;
+  --ink: #f3f1ec;
+  --ink-soft: #adafb4;
+  --line: #2b2d30;
+  --field-line: #777a80;
+  --action: #f3f1ec;
+  --action-hover: #ffffff;
+  --on-action: #0e0f10;
+  --problem: #ff9d8a;
+
+  --radius: 10px;
+  --control: 52px;
+  --header: 72px;
+  --edge: clamp(20px, 4.6vw, 76px);
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --font: 'Anek Latin Variable', 'Nirmala UI', 'Noto Sans Devanagari', system-ui, sans-serif;
+
+  color-scheme: dark;
+}

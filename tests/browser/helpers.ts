@@ -1,0 +1,64 @@
+import type { Page } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { adminUrl, connect } from '../../scripts/database.ts';
+import { makeStaff } from '../../scripts/people.ts';
+
+const browserDatabase = () => {
+  const url = new URL(adminUrl);
+  url.pathname = '/zuno_browser';
+  return url.toString();
+};
+
+/** Signs in the way a customer does, reading the code from the laptop's email page. */
+export async function signIn(page: Page, email: string) {
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByRole('button', { name: 'Email me a code' }).click();
+  await expect(page.getByText(`We sent a code to ${email}`)).toBeVisible();
+  await page.getByLabel('6-digit code').fill(await readCode(page, email));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+export async function readCode(page: Page, email: string) {
+  const inbox = await page.context().newPage();
+  await inbox.goto('/dev/emails');
+  const subject = inbox.locator('li', { hasText: email }).getByRole('heading').first();
+  const code = (await subject.innerText()).slice(0, 6);
+  await inbox.close();
+  return code;
+}
+
+export async function promote(email: string) {
+  const { client, db } = await connect(browserDatabase());
+  await makeStaff(db, email, 'owner');
+  await client.end();
+}
+
+export async function makeSignInOlder(email: string, hours: number) {
+  const { client } = await connect(browserDatabase());
+  await client.query(
+    `update sessions set created_at = now() - make_interval(hours => $2)
+     where user_id = (select id from users where email = $1)`,
+    [email, hours],
+  );
+  await client.end();
+}
+
+/** Fails if the page can be pushed sideways or a control is too small for a thumb. */
+export async function checkLayout(page: Page) {
+  const faults = await page.evaluate(() => {
+    const list: string[] = [];
+    const extra = document.documentElement.scrollWidth - innerWidth;
+    if (extra > 0) list.push(`page is ${extra}px too wide`);
+    for (const control of document.querySelectorAll<HTMLElement>('a, button, input:not([type=hidden])')) {
+      const box = control.getBoundingClientRect();
+      if (!box.width || control.closest('.skip')) continue;
+      if (box.height < 43.5)
+        list.push(`${control.textContent?.trim() || control.id} is ${box.height}px high`);
+    }
+    for (const image of document.images) {
+      if (image.complete && image.naturalWidth === 0) list.push(`broken picture ${image.src}`);
+    }
+    return list;
+  });
+  expect(faults).toEqual([]);
+}

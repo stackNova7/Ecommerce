@@ -1,0 +1,21 @@
+---
+import Button from './ui/Button.astro';
+import { t } from '../i18n/index.ts';
+---
+
+<Button quiet data-sign-out>
+  {t('account.signOut')}
+</Button>
+<p class="message small problem" role="alert" data-sign-out-message></p>
+
+<script>
+  import { post } from '../client/api.ts';
+
+  for (const button of document.querySelectorAll('[data-sign-out]')) {
+    button.addEventListener('click', async () => {
+      const answer = await post('/api/login/out');
+      if (answer.ok) location.assign('/');
+      else document.querySelector('[data-sign-out-message]')!.textContent = answer.message;
+    });
+  }
+</script>

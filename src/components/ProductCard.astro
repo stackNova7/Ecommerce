@@ -1,0 +1,104 @@
+---
+import type { ProductCard } from '../db/queries/catalogue.ts';
+import { formatRupees } from '../domain/money.ts';
+import { t } from '../i18n/index.ts';
+
+type Props = { product: ProductCard; first?: boolean };
+const { product, first = false } = Astro.props;
+---
+
+<a class="card" href={`/p/${product.slug}`} data-card={product.pricePaise}>
+  <span class="picture">
+    {product.picture && (
+      <img
+        src={product.picture.source}
+        alt={product.picture.alt}
+        width="800"
+        height="1000"
+        loading={first ? 'eager' : 'lazy'}
+        decoding="async"
+      />
+    )}
+  </span>
+  <span class="words">
+    <span class="name">{product.name}</span>
+    <span class="numbers price" data-total>
+      {formatRupees(product.pricePaise)}
+    </span>
+    <span class="soft small numbers parts" data-parts>
+      {t('card.plusDelivery')}
+    </span>
+  </span>
+</a>
+
+<script>
+  import { onDelivery } from '../client/delivery.ts';
+  import { formatRupees } from '../domain/money.ts';
+  import { priceWithDelivery } from '../domain/price.ts';
+  import { t } from '../i18n/index.ts';
+
+  onDelivery((answer) => {
+    for (const card of document.querySelectorAll<HTMLElement>('[data-card]')) {
+      const price = Number(card.dataset['card']);
+      const total = card.querySelector('[data-total]')!;
+      const parts = card.querySelector('[data-parts]')!;
+      if (answer.status === 'served') {
+        total.textContent = formatRupees(priceWithDelivery(price, answer.zone.chargePaise));
+        parts.textContent = t('card.item', {
+          price: formatRupees(price),
+          delivery: formatRupees(answer.zone.chargePaise),
+        });
+      } else {
+        total.textContent = formatRupees(price);
+        parts.textContent = t('card.plusDelivery');
+      }
+    }
+  });
+</script>
+
+<style>
+  .card {
+    display: block;
+    text-decoration: none;
+  }
+  .picture {
+    display: block;
+    aspect-ratio: 4 / 5;
+    overflow: hidden;
+    background: var(--raised);
+  }
+  .picture img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.7s var(--ease);
+  }
+  .card:hover img {
+    transform: scale(1.025);
+  }
+  .words {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0 16px;
+    align-items: baseline;
+    padding-top: 15px;
+    line-height: 1.35;
+  }
+  .name,
+  .price {
+    font-size: 19px;
+    font-weight: 520;
+  }
+  .parts {
+    grid-column: 1 / -1;
+  }
+  @media (max-width: 560px) {
+    .words {
+      grid-template-columns: 1fr;
+    }
+    .name,
+    .price {
+      font-size: 17px;
+    }
+  }
+</style>

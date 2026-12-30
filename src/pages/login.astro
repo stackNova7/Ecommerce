@@ -1,0 +1,175 @@
+---
+import Button from '../components/ui/Button.astro';
+import Field from '../components/ui/Field.astro';
+import { findViewer, staffAccess } from '../auth/viewer.ts';
+import { withDb } from '../db/client.ts';
+import { safeNext } from '../domain/links.ts';
+import { t } from '../i18n/index.ts';
+import Store from '../layouts/Store.astro';
+import { settings } from '../server.ts';
+
+const next = safeNext(Astro.url.searchParams.get('next'));
+const viewer = await withDb(settings.DB, (db) => findViewer(db, settings, Astro.request.headers));
+const staffAgain = next.startsWith('/admin') && staffAccess(viewer) === 'sign_in_again';
+if (viewer && !staffAgain) return Astro.redirect(next);
+
+Astro.response.headers.set('cache-control', 'private, no-store');
+const personKey = settings.TURNSTILE_SITE_KEY || null;
+---
+
+<Store title={t('login.title')}>
+  <div class="wrap page" data-login data-next={next}>
+    <h1>{t('login.title')}</h1>
+    <p class="soft lead">{staffAgain ? t('login.staffAgain') : t('login.lead')}</p>
+
+    <form data-step="email" novalidate>
+      <Field
+        id="email"
+        label={t('login.email')}
+        type="email"
+        autocomplete="email"
+        autocapitalize="none"
+        spellcheck="false"
+        value={staffAgain ? viewer?.email : undefined}
+        aria-describedby="email-message"
+      />
+      {personKey && <div class="cf-turnstile" data-sitekey={personKey} data-theme="dark" />}
+      <p class="message small" id="email-message" role="alert" data-message></p>
+      <Button type="submit">{t('login.send')}</Button>
+    </form>
+
+    <form data-step="code" novalidate hidden>
+      <p data-sent></p>
+      {settings.APP_ENV === 'local' && (
+        <p class="small">
+          <a class="laptop" href="/dev/emails" target="_blank" rel="noopener">
+            {t('login.laptop')}
+          </a>
+        </p>
+      )}
+      <Field
+        id="code"
+        label={t('login.code')}
+        inputmode="numeric"
+        autocomplete="one-time-code"
+        maxlength="6"
+        aria-describedby="code-message"
+      />
+      <p class="message small" id="code-message" role="alert" data-message></p>
+      <Button type="submit">{t('login.check')}</Button>
+      <p class="others">
+        <button type="button" class="text-button" data-again>
+          {t('login.again')}
+        </button>
+        <button type="button" class="text-button" data-change>
+          {t('login.change')}
+        </button>
+      </p>
+    </form>
+  </div>
+  {personKey && <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer />}
+</Store>
+
+<script>
+  import { post } from '../client/api.ts';
+  import { t } from '../i18n/index.ts';
+
+  type Turnstile = { reset: () => void };
+  const page = document.querySelector<HTMLElement>('[data-login]')!;
+  const emailForm = page.querySelector<HTMLFormElement>('[data-step=email]')!;
+  const codeForm = page.querySelector<HTMLFormElement>('[data-step=code]')!;
+  const email = emailForm.querySelector<HTMLInputElement>('#email')!;
+  const code = codeForm.querySelector<HTMLInputElement>('#code')!;
+
+  function say(form: HTMLFormElement, input: HTMLInputElement, text: string) {
+    form.querySelector('[data-message]')!.textContent = text;
+    form.querySelector('[data-message]')!.classList.toggle('problem', Boolean(text));
+    input.setAttribute('aria-invalid', String(Boolean(text)));
+  }
+
+  /** Stops a second press while the first is still on its way. */
+  async function once(form: HTMLFormElement, busyText: string, work: () => Promise<void>) {
+    const button = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    if (button.getAttribute('aria-busy') === 'true') return;
+    const text = button.textContent;
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = busyText;
+    try {
+      await work();
+    } finally {
+      button.setAttribute('aria-busy', 'false');
+      button.textContent = text;
+    }
+  }
+
+  async function sendCode(from: HTMLFormElement, field: HTMLInputElement) {
+    say(from, field, '');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) {
+      say(from, field, t('error.email'));
+      email.focus();
+      return;
+    }
+    const person = emailForm.querySelector<HTMLInputElement>('[name=cf-turnstile-response]')?.value ?? '';
+    const answer = await post('/api/login/code', { email: email.value, person });
+    (window as unknown as { turnstile?: Turnstile }).turnstile?.reset();
+    if (!answer.ok) {
+      say(from, field, answer.message);
+      return;
+    }
+    codeForm.querySelector('[data-sent]')!.textContent = t('login.sent', { email: email.value.trim() });
+    emailForm.hidden = true;
+    codeForm.hidden = false;
+    code.value = '';
+    code.focus();
+  }
+
+  emailForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void once(emailForm, t('login.sending'), () => sendCode(emailForm, email));
+  });
+
+  codeForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void once(codeForm, t('login.checking'), async () => {
+      say(codeForm, code, '');
+      const answer = await post('/api/login/check', { email: email.value, code: code.value });
+      if (answer.ok) {
+        location.assign(page.dataset['next']!);
+        return;
+      }
+      say(codeForm, code, answer.message);
+      code.focus();
+      code.select();
+    });
+  });
+
+  codeForm.querySelector('[data-again]')!.addEventListener('click', () => {
+    void once(codeForm, t('login.sending'), () => sendCode(codeForm, code));
+  });
+  codeForm.querySelector('[data-change]')!.addEventListener('click', () => {
+    say(codeForm, code, '');
+    codeForm.hidden = true;
+    emailForm.hidden = false;
+    email.focus();
+  });
+</script>
+
+<style>
+  .lead {
+    margin-block: 14px 28px;
+  }
+  form {
+    display: grid;
+    gap: 12px;
+    max-width: 430px;
+  }
+  .laptop {
+    display: inline-block;
+    padding-block: 11px;
+  }
+  .others {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 24px;
+  }
+</style>

@@ -1,0 +1,392 @@
+---
+import PincodeForm from '../../components/PincodeForm.astro';
+import { withDb } from '../../db/client.ts';
+import { findProduct, listZones } from '../../db/queries/catalogue.ts';
+import { lowestCharge } from '../../domain/delivery.ts';
+import { formatRupees } from '../../domain/money.ts';
+import { priceWithDelivery } from '../../domain/price.ts';
+import { stockText } from '../../domain/stock-text.ts';
+import { t } from '../../i18n/index.ts';
+import Store from '../../layouts/Store.astro';
+import { settings } from '../../server.ts';
+
+const slug = Astro.params.slug ?? '';
+const found = await withDb(settings.DB_CACHED, async (db) => {
+  const product = await findProduct(db, slug);
+  return product && { product, zones: await listZones(db) };
+});
+if (!found) return Astro.rewrite('/404');
+
+const { product, zones } = found;
+const wanted = Astro.url.searchParams.get('v');
+const chosen = product.versions.find((version) => version.sku === wanted) ?? product.versions[0]!;
+const fromCharge = lowestCharge(zones) ?? 0;
+const manyColours = product.versions.length > 1;
+
+// Search engines read this to show price and stock in results.
+const facts = {
+  '@context': 'https://schema.org',
+  '@type': 'Product',
+  name: product.name,
+  description: product.description,
+  image: product.pictures.map((picture) => new URL(picture.source, settings.SITE_URL).href),
+  offers: product.versions.map((version) => ({
+    '@type': 'Offer',
+    sku: version.sku,
+    priceCurrency: 'INR',
+    price: (version.pricePaise / 100).toFixed(2),
+    availability: `https://schema.org/${version.stock.kind === 'sold_out' ? 'OutOfStock' : 'InStock'}`,
+    url: new URL(`/p/${product.slug}?v=${version.sku}`, settings.SITE_URL).href,
+  })),
+};
+---
+
+<Store
+  title={product.name}
+  description={product.description}
+  image={product.pictures[chosen.picture]?.source ?? ''}
+  findable
+>
+  <article class="product" data-product data-from={fromCharge}>
+    <div class="pictures">
+      <div class="shown">
+        {product.pictures.map((picture, index) => (
+          <img
+            src={picture.source}
+            alt={picture.alt}
+            width="800"
+            height="1000"
+            data-picture={index}
+            hidden={index !== chosen.picture}
+            fetchpriority={index === chosen.picture ? 'high' : 'auto'}
+            loading={index === chosen.picture ? 'eager' : 'lazy'}
+          />
+        ))}
+      </div>
+      {product.pictures.length > 1 && (
+        <ul class="thumbs" aria-label={t('product.pictures')}>
+          {product.pictures.map((picture, index) => (
+            <li>
+              <button
+                type="button"
+                data-show={index}
+                aria-pressed={index === chosen.picture ? 'true' : 'false'}
+              >
+                <img src={picture.source} alt={picture.alt} width="64" height="64" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+
+    <div class="words">
+      <h1>{product.name}</h1>
+      <p class="soft lead">{product.description}</p>
+
+      {manyColours && (
+        <fieldset>
+          <legend>
+            {t('product.colour')}: <span data-colour>{chosen.colour}</span>
+          </legend>
+          <div class="colours">
+            {product.versions.map((version) => (
+              <label title={version.colour ?? version.sku}>
+                <input
+                  type="radio"
+                  name="version"
+                  value={version.sku}
+                  checked={version.sku === chosen.sku}
+                  data-price={version.pricePaise}
+                  data-mrp={version.mrpPaise ?? ''}
+                  data-stock={stockText(version.stock)}
+                  data-colour-name={version.colour}
+                  data-version-picture={version.picture}
+                />
+                <i style={`--c: ${version.swatch ?? 'transparent'}`} />
+                <span class="only-readers">{version.colour}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
+      <table class="numbers" data-price={chosen.pricePaise}>
+        <caption class="only-readers">{t('product.priceTable')}</caption>
+        <tbody>
+          <tr>
+            <th scope="row">{product.showGst ? t('product.priceGst') : t('product.price')}</th>
+            <td>
+              <span class="soft small" data-mrp hidden={!chosen.mrpPaise}>
+                {chosen.mrpPaise ? t('product.mrp', { price: formatRupees(chosen.mrpPaise) }) : ''}
+              </span>
+              <span data-item>{formatRupees(chosen.pricePaise)}</span>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row" data-delivery-label>
+              {t('product.deliveryFrom')}
+            </th>
+            <td data-delivery>{formatRupees(fromCharge)}</td>
+          </tr>
+          <tr class="sum">
+            <th scope="row" data-pay-label>
+              {t('product.payFrom')}
+            </th>
+            <td data-pay>{formatRupees(priceWithDelivery(chosen.pricePaise, fromCharge))}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p class="state">
+        <span data-stock>{stockText(chosen.stock)}</span>
+        <span class="soft" data-arrives></span>
+      </p>
+
+      <PincodeForm />
+
+      <ul class="soft small facts">
+        <li>{t('product.origin', { country: product.countryOfOrigin })}</li>
+        {product.isReturnable && <li>{t('product.returns')}</li>}
+      </ul>
+    </div>
+  </article>
+  <script is:inline type="application/ld+json" set:html={JSON.stringify(facts).replace(/</g, '\\u003c')} />
+</Store>
+
+<script>
+  import { onDelivery } from '../../client/delivery.ts';
+  import type { DeliveryAnswer } from '../../domain/delivery.ts';
+  import { formatRupees } from '../../domain/money.ts';
+  import { priceWithDelivery } from '../../domain/price.ts';
+  import { t } from '../../i18n/index.ts';
+
+  const product = document.querySelector<HTMLElement>('[data-product]')!;
+  const part = (name: string) => product.querySelector<HTMLElement>(`[data-${name}]`)!;
+  const table = product.querySelector('table')!;
+  let delivery: DeliveryAnswer | null = null;
+
+  function showPrice() {
+    const price = Number(table.dataset['price']);
+    part('item').textContent = formatRupees(price);
+    if (delivery?.status === 'served') {
+      const { zone, pincode } = delivery;
+      part('delivery-label').textContent = t('product.delivery', { pincode });
+      part('delivery').textContent = formatRupees(zone.chargePaise);
+      part('pay-label').textContent = t('product.pay');
+      part('pay').textContent = formatRupees(priceWithDelivery(price, zone.chargePaise));
+      part('arrives').textContent = t('product.arrives', { min: zone.daysMin, max: zone.daysMax });
+      return;
+    }
+    part('arrives').textContent = '';
+    if (delivery?.status === 'not_served') {
+      part('delivery-label').textContent = t('product.delivery', { pincode: delivery.pincode });
+      part('delivery').textContent = t('product.notDelivered');
+      part('pay-label').textContent = t('product.price');
+      part('pay').textContent = formatRupees(price);
+      return;
+    }
+    const from = Number(product.dataset['from']);
+    part('pay').textContent = formatRupees(priceWithDelivery(price, from));
+  }
+
+  function showPicture(index: string) {
+    for (const picture of product.querySelectorAll<HTMLElement>('[data-picture]')) {
+      picture.hidden = picture.dataset['picture'] !== index;
+    }
+    for (const button of product.querySelectorAll<HTMLElement>('[data-show]')) {
+      button.setAttribute('aria-pressed', String(button.dataset['show'] === index));
+    }
+  }
+
+  for (const button of product.querySelectorAll<HTMLElement>('[data-show]')) {
+    button.addEventListener('click', () => showPicture(button.dataset['show']!));
+  }
+
+  function showVersion(input: HTMLInputElement) {
+    const { price, mrp, stock, colourName, versionPicture } = input.dataset;
+    table.dataset['price'] = price!;
+    const mrpLine = table.querySelector<HTMLElement>('[data-mrp]')!;
+    mrpLine.hidden = !mrp;
+    mrpLine.textContent = mrp ? t('product.mrp', { price: formatRupees(Number(mrp)) }) : '';
+    product.querySelector('.state [data-stock]')!.textContent = stock!;
+    product.querySelector('legend [data-colour]')!.textContent = colourName!;
+    showPicture(versionPicture!);
+    showPrice();
+  }
+
+  for (const input of product.querySelectorAll<HTMLInputElement>('input[name=version]')) {
+    input.addEventListener('change', () => {
+      showVersion(input);
+      history.replaceState(null, '', `?v=${encodeURIComponent(input.value)}`);
+    });
+    // A browser can restore an earlier choice when someone comes back to the page.
+    if (input.checked && !input.defaultChecked) showVersion(input);
+  }
+
+  onDelivery((answer) => {
+    delivery = answer;
+    showPrice();
+  });
+</script>
+
+<style>
+  .product {
+    display: grid;
+    grid-template-columns: minmax(0, 54fr) minmax(0, 46fr);
+    align-items: start;
+  }
+  .pictures {
+    position: relative;
+    background: var(--raised);
+  }
+  .shown {
+    height: min(calc(100svh - var(--header)), 860px);
+    min-height: 560px;
+  }
+  .shown img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .thumbs {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    display: flex;
+    gap: 8px;
+    padding: clamp(14px, 2vw, 28px);
+  }
+  .thumbs button {
+    display: block;
+    width: 60px;
+    height: 60px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px rgb(243 241 236 / 0.35);
+  }
+  .thumbs button[aria-pressed='true'] {
+    box-shadow: 0 0 0 2px var(--ink);
+  }
+  .thumbs img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .words {
+    width: 100%;
+    max-width: 720px;
+    padding: 24px var(--edge) 48px clamp(24px, 4.4vw, 72px);
+  }
+  h1 {
+    font-size: clamp(34px, 3.9vw, 58px);
+  }
+  .lead {
+    max-width: 34em;
+    margin-block: 14px 20px;
+  }
+  legend {
+    padding: 0;
+    font-size: 15px;
+  }
+  .colours {
+    display: flex;
+    gap: 4px;
+    margin: 4px 0 14px -7px;
+  }
+  .colours label {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    cursor: pointer;
+  }
+  .colours input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .colours i {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: 0 0 0 1px rgb(243 241 236 / 0.3);
+  }
+  .colours input:checked + i {
+    box-shadow:
+      0 0 0 3px var(--ground),
+      0 0 0 5px var(--ink);
+  }
+  .colours input:focus-visible + i {
+    outline: 2px solid var(--ink);
+    outline-offset: 7px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th {
+    padding: 9px 14px 9px 0;
+    font-weight: 400;
+    text-align: left;
+    color: var(--ink-soft);
+  }
+  td {
+    padding: 9px 0;
+    text-align: right;
+  }
+  [data-mrp] {
+    margin-right: 12px;
+  }
+  .sum th,
+  .sum td {
+    padding-block: 18px 6px;
+    border-top: 1px solid var(--field-line);
+    color: var(--ink);
+    vertical-align: baseline;
+  }
+  .sum td {
+    font-size: clamp(44px, 5vw, 72px);
+    font-weight: 480;
+    letter-spacing: -0.045em;
+    line-height: 1;
+  }
+  .state {
+    margin-block: 10px 24px;
+  }
+  .state [data-arrives]:not(:empty)::before {
+    content: '. ';
+  }
+  .facts {
+    margin-top: 8px;
+  }
+  @media (max-width: 900px) {
+    .product {
+      grid-template-columns: 1fr;
+    }
+    .shown {
+      height: auto;
+      min-height: 0;
+      aspect-ratio: 1;
+    }
+    .pictures {
+      background: none;
+    }
+    .thumbs {
+      position: static;
+      padding: 12px var(--edge) 0;
+    }
+    .words {
+      max-width: none;
+      padding: 24px var(--edge) 56px;
+    }
+  }
+</style>

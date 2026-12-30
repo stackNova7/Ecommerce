@@ -1,0 +1,76 @@
+---
+import Button from './ui/Button.astro';
+import Field from './ui/Field.astro';
+import { t } from '../i18n/index.ts';
+---
+
+<form class="pincode" data-pincode novalidate>
+  <Field
+    id="pincode"
+    label={t('pincode.label')}
+    inputmode="numeric"
+    autocomplete="postal-code"
+    maxlength="7"
+    aria-describedby="pincode-message"
+  />
+  <Button type="submit" quiet>
+    {t('pincode.button')}
+  </Button>
+  <p class="message small" id="pincode-message" role="status" data-message></p>
+</form>
+
+<script>
+  import { chooseDelivery, onDelivery, savedPincode } from '../client/delivery.ts';
+  import { t } from '../i18n/index.ts';
+
+  for (const form of document.querySelectorAll<HTMLFormElement>('[data-pincode]')) {
+    const input = form.querySelector('input')!;
+    const message = form.querySelector<HTMLElement>('[data-message]')!;
+    const say = (text: string, problem = false) => {
+      message.textContent = text;
+      message.classList.toggle('problem', problem);
+      input.setAttribute('aria-invalid', String(problem));
+    };
+
+    onDelivery((answer) => {
+      if (answer.status === 'served') say(t('pincode.served', { pincode: answer.pincode }));
+      if (answer.status === 'not_served') say(t('pincode.notServed', { pincode: answer.pincode }), true);
+    });
+
+    const choose = async (value: string) => {
+      try {
+        const answer = await chooseDelivery(value);
+        if (answer.status === 'invalid') {
+          say(t('pincode.invalid'), true);
+          input.focus();
+        }
+      } catch {
+        say(t('pincode.failed'), true);
+      }
+    };
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void choose(input.value);
+    });
+
+    const saved = savedPincode();
+    if (saved) {
+      input.value = saved;
+      void choose(saved);
+    }
+  }
+</script>
+
+<style>
+  .pincode {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 8px;
+    align-items: end;
+    max-width: 430px;
+  }
+  .message {
+    grid-column: 1 / -1;
+  }
+</style>
