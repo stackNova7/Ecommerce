@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  customType,
   index,
   integer,
   jsonb,
@@ -59,6 +60,7 @@ export const categoryAttributes = pgTable(
     categoryId: uuid('category_id')
       .notNull()
       .references(() => categories.id, { onDelete: 'cascade' }),
+    /** The name used in products.attributes and in shop addresses. Never changes. */
     key: text('key').notNull(),
     labelEn: text('label_en').notNull(),
     labelHi: text('label_hi'),
@@ -66,6 +68,7 @@ export const categoryAttributes = pgTable(
     unit: text('unit'),
     choices: jsonb('choices').$type<string[]>(),
     isFilter: boolean('is_filter').notNull().default(false),
+    position: integer('position').notNull().default(0),
     ...stamps,
   },
   (t) => [uniqueIndex('category_attributes_key').on(t.categoryId, t.key)],
@@ -92,6 +95,8 @@ export const products = pgTable(
     gstRatePercent: smallint('gst_rate_percent'),
     isReturnable: boolean('is_returnable').notNull().default(true),
     status: productStatus('status').notNull().default('draft'),
+    /** Names, options and details in one line for search. Kept up to date by the database. */
+    searchText: text('search_text').notNull().default(''),
     ...stamps,
   },
   (t) => [index('products_category').on(t.categoryId), index('products_status').on(t.status)],
@@ -199,6 +204,26 @@ export const stockMovements = pgTable(
   (t) => [index('stock_movements_variant').on(t.variantId, t.createdAt)],
 );
 
+/** People who asked for one email when a sold-out version is back. */
+export const stockAlerts = pgTable(
+  'stock_alerts',
+  {
+    id: id(),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variants.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    createdAt: time('created_at').notNull().defaultNow(),
+    /** Set just before the email goes out, so nobody gets two. */
+    sentAt: time('sent_at'),
+  },
+  (t) => [
+    uniqueIndex('stock_alerts_one_waiting')
+      .on(t.variantId, t.email)
+      .where(sql`${t.sentAt} is null`),
+  ],
+);
+
 /* Delivery */
 
 export const deliveryZones = pgTable('delivery_zones', {
@@ -296,6 +321,20 @@ export const staffRoles = pgTable(
   (t) => [primaryKey({ columns: [t.userId] })],
 );
 
+export const wishlistItems = pgTable(
+  'wishlist_items',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.productId] })],
+);
+
 /* Running the store */
 
 export const rateLimits = pgTable('rate_limits', {
@@ -316,5 +355,15 @@ export const devEmails = pgTable('dev_emails', {
   recipient: text('recipient').notNull(),
   subject: text('subject').notNull(),
   body: text('body').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+});
+
+const bytes = customType<{ data: Uint8Array }>({ dataType: () => 'bytea' });
+
+/** Laptop only: photos are kept here. Online they go to Cloudinary. */
+export const devPhotos = pgTable('dev_photos', {
+  id: id(),
+  type: text('type').notNull(),
+  content: bytes('content').notNull(),
   createdAt: time('created_at').notNull().defaultNow(),
 });
