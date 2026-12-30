@@ -70,6 +70,7 @@ test('a pincode check that fails says so and can be tried again', async ({ page 
 });
 
 test('only staff can open admin', async ({ page }, info) => {
+  test.slow(); // Signs in twice.
   const email = `owner-${info.project.name}-${Date.now()}@example.com`;
 
   await page.goto('/admin');
