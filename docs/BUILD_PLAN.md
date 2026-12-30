@@ -1,4 +1,4 @@
-# Build plan
+# ZUNO: build plan
 
 How the store in [PLAN.md](PLAN.md) gets built: order of work, database, payments, tests, and what the owner has to set up. PLAN.md says what the store does and why.
 
@@ -38,7 +38,6 @@ Work can start with the defaults. They are settings, so changing one later does 
 
 | Question | Default until answered |
 |---|---|
-| Store name | "Seedha", a placeholder |
 | Home state (delivery stays inside it until GST registration) | Karnataka, from the sample pincodes |
 | Delivery charge | ₹49 near, ₹69 for the rest of the state, once per order |
 | Cash on delivery | On, ₹30 extra, orders up to ₹10,000 |
@@ -412,6 +411,7 @@ Admin shows daily use, so a limit is seen before it is reached.
 
 | Question | Ask | By |
 |---|---|---|
+| Whether ZUNO is free to use as a store name and trade mark | Trade mark register or attorney | Before buying a domain |
 | Invoice format with and without GST registration | Accountant | Stage 6 |
 | Whether selling is allowed on the free plan, and its new terms from 15 January 2027 | Cloudflare | Stage 6 |
 | Whether commercial use is allowed on the free plan | Supabase | Stage 6 |

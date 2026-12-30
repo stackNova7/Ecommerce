@@ -1,14 +1,15 @@
-# E-commerce store: product and technical plan
+# ZUNO: product and technical plan
 
 Status: planning finished, nothing built yet. The owner approves each stage before it starts.
 How it gets built, step by step: [BUILD_PLAN.md](BUILD_PLAN.md).
 Design preview: download `ui-preview.html` and open it in a browser. It is a temporary look; the final design comes after the main part works.
-"Seedha" (Hindi for "straight") is a placeholder name. Check that a name is free to use before launching with it.
 
 ## 1. What we are building
 
 | Decision | Choice |
 |---|---|
+| Name | ZUNO |
+| Tagline | Everything you need. |
 | Products | General store, many categories |
 | Sellers | Only the owner at launch. The database is ready for other sellers later |
 | Market | India only, prices in rupees |
@@ -100,7 +101,7 @@ The preview shows a premium, dark and very clean style. It is accepted for now. 
 Open `ui-preview.html` and use the bar at the bottom to switch screens or see the phone view. It works: change the pincode to 570001, pick a bottle colour, filter the shop, or choose cash on delivery at checkout.
 
 - **Style:** near-black pages, off-white text and buttons, and no decoration. Colour comes only from the product pictures.
-- **Signature:** each product is photographed on a background of its own colour, like a green kettle on green. The home page opens with a lamp that switches on.
+- **Signature:** each product is photographed on a background of its own colour, like a green kettle on green. The home page opens with the tagline and a lamp that switches on.
 - **Space:** three products in a row and one idea per screen. Prices are large, and always end in "You pay".
 - **Font:** Anek, a free family from the Indian type studio Ek Type. It has a matching Hindi version.
 - **Home page:** opening picture with pincode, departments, new products, a featured product, what we show after you order, gifts by budget, and company details.
@@ -225,6 +226,7 @@ Accounts and setup for each stage are listed in [BUILD_PLAN.md](BUILD_PLAN.md), 
 | The free processor limit is tight | Measured in stage 1, before anything depends on it |
 | Cloudflare's terms forbid collecting card details on a site using its free services | Cards are entered only on Razorpay's page. Ask Cloudflare to confirm before launch; its terms also change on 15 January 2027 |
 | Supabase's free terms do not clearly mention commercial use, and idle projects pause after a week | Regular timed jobs should keep it active, though only the paid plan guarantees that. Confirm with Supabase before launch. The database is standard Postgres, so it can move |
+| The name may already be taken as a trade mark or domain | Check both before buying a domain or printing anything. The name is one setting, so it can change |
 | Free plans can change | No part depends on one provider's special features more than it must |
 | Shiprocket's page does not say whether its free plan includes the API | Courier details can always be typed in by hand |
 
