@@ -98,7 +98,15 @@ describe('catalogue', () => {
     const product = await withStore((db) => findProduct(db, 'steel-bottle-1-litre'));
     expect(product?.showGst).toBe(false);
     expect(product?.pictures).toHaveLength(5);
-    expect(product?.versions.map(({ colour, stock, picture }) => [colour, stock.kind, picture])).toEqual([
+    expect(product?.department).toEqual({ slug: 'travel', name: 'Travel' });
+    // The price from 140 days ago ended 62 days ago, so it is still part of the last 90 days.
+    expect(product?.versions[0]!.history.map((period) => period.pricePaise)).toEqual([
+      149900, 124900, 139900, 119900, 129900,
+    ]);
+    expect(product?.versions[0]!.history.at(-1)!.to).toBeNull();
+    expect(
+      product?.versions.map(({ options, stock, picture }) => [options.colour, stock.kind, picture]),
+    ).toEqual([
       ['Blue', 'in_stock', 0],
       ['Sand', 'few', 1],
       ['Moss', 'sold_out', 2],

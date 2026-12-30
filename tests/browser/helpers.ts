@@ -45,9 +45,10 @@ export async function makeSignInOlder(email: string, hours: number) {
 
 /** Fails if the page can be pushed sideways or a control is too small for a thumb. */
 export async function checkLayout(page: Page) {
-  const faults = await page.evaluate(() => {
+  // A phone browser widens its own window to fit, so the real screen width is passed in.
+  const faults = await page.evaluate((screen) => {
     const list: string[] = [];
-    const extra = document.documentElement.scrollWidth - innerWidth;
+    const extra = document.documentElement.scrollWidth - screen;
     if (extra > 0) list.push(`page is ${extra}px too wide`);
     for (const control of document.querySelectorAll<HTMLElement>('a, button, input, select, summary')) {
       // Pressing the words beside a box works too, so the whole label counts.
@@ -61,6 +62,6 @@ export async function checkLayout(page: Page) {
       if (image.complete && image.naturalWidth === 0) list.push(`broken picture ${image.src}`);
     }
     return list;
-  });
+  }, page.viewportSize()!.width);
   expect(faults).toEqual([]);
 }

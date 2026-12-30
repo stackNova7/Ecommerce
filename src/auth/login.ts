@@ -5,7 +5,13 @@ import type { Db } from '../db/client.ts';
 import { accounts, sessions, users, verifications } from '../db/schema.ts';
 import { sendEmail, type EmailSettings } from '../services/email.ts';
 
-export type LoginSettings = EmailSettings & { AUTH_SECRET: string; SITE_URL: string };
+export type LoginSettings = EmailSettings & {
+  AUTH_SECRET: string;
+  SITE_URL: string;
+  /** Google sign-in is offered once both are set. */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+};
 
 const day = 60 * 60 * 24;
 
@@ -28,6 +34,13 @@ export function createLogin(db: Db, settings: LoginSettings, onEmailError?: (err
       database: { generateId: 'uuid' },
       ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
     },
+    ...(settings.GOOGLE_CLIENT_ID && settings.GOOGLE_CLIENT_SECRET
+      ? {
+          socialProviders: {
+            google: { clientId: settings.GOOGLE_CLIENT_ID, clientSecret: settings.GOOGLE_CLIENT_SECRET },
+          },
+        }
+      : {}),
     telemetry: { enabled: false },
     plugins: [
       emailOTP({

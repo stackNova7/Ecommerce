@@ -17,6 +17,7 @@ const env = {
   APP_DATABASE_URL: store.toString(),
   SITE_URL: `http://localhost:${port}`,
   AUTH_SECRET: 'used-only-by-browser-tests-0123456789',
+  WHATSAPP_NUMBER: '910000000000',
 };
 const astro = 'node_modules/astro/bin/astro.mjs';
 const built = spawnSync(process.execPath, [astro, 'build', '--mode', 'laptop'], { env, stdio: 'inherit' });

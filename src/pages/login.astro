@@ -13,6 +13,8 @@ const staffAgain = next.startsWith('/admin') && staffAccess(viewer) === 'sign_in
 if (viewer && !staffAgain) return Astro.redirect(next);
 
 Astro.response.headers.set('cache-control', 'private, no-store');
+const googleFailed = Astro.url.searchParams.get('google') === 'failed';
+const withGoogle = Boolean(settings.GOOGLE_CLIENT_ID);
 const personKey = settings.TURNSTILE_SITE_KEY || null;
 ---
 
@@ -20,6 +22,16 @@ const personKey = settings.TURNSTILE_SITE_KEY || null;
   <div class="wrap page" data-login data-next={next}>
     <h1>{t('login.title')}</h1>
     <p class="soft lead">{staffAgain ? t('login.staffAgain') : t('login.lead')}</p>
+
+    {withGoogle && (
+      <div class="google" data-google>
+        <Button quiet>{t('login.google')}</Button>
+        <p class="message small problem" role="alert">
+          {googleFailed ? t('error.google') : ''}
+        </p>
+        <p class="soft">{t('login.or')}</p>
+      </div>
+    )}
 
     <form data-step="email" novalidate>
       <Field
@@ -71,6 +83,7 @@ const personKey = settings.TURNSTILE_SITE_KEY || null;
 
 <script>
   import { post } from '../client/api.ts';
+  import { setSignedIn } from '../client/person.ts';
   import { t } from '../i18n/index.ts';
 
   type Turnstile = { reset: () => void };
@@ -133,6 +146,7 @@ const personKey = settings.TURNSTILE_SITE_KEY || null;
       say(codeForm, code, '');
       const answer = await post('/api/login/check', { email: email.value, code: code.value });
       if (answer.ok) {
+        setSignedIn(true);
         location.assign(page.dataset['next']!);
         return;
       }
@@ -140,6 +154,18 @@ const personKey = settings.TURNSTILE_SITE_KEY || null;
       code.focus();
       code.select();
     });
+  });
+
+  const google = page.querySelector('[data-google]');
+  google?.querySelector('button')!.addEventListener('click', async (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    button.setAttribute('aria-busy', 'true');
+    const answer = await post<{ url: string }>('/api/login/google', { next: page.dataset['next'] });
+    button.setAttribute('aria-busy', 'false');
+    if (answer.ok) {
+      setSignedIn(true); // Corrected by the first page that asks, if Google says no.
+      location.assign(answer.data.url);
+    } else google.querySelector('[role=alert]')!.textContent = answer.message;
   });
 
   codeForm.querySelector('[data-again]')!.addEventListener('click', () => {
@@ -161,6 +187,12 @@ const personKey = settings.TURNSTILE_SITE_KEY || null;
     display: grid;
     gap: 12px;
     max-width: 430px;
+  }
+  .google {
+    display: grid;
+    gap: 8px;
+    max-width: 430px;
+    margin-bottom: 12px;
   }
   .laptop {
     display: inline-block;

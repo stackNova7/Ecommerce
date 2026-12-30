@@ -1,0 +1,89 @@
+---
+import Button from './ui/Button.astro';
+import { t } from '../i18n/index.ts';
+
+type Props = { slug: string };
+---
+
+<p class="save">
+  <Button quiet data-save={Astro.props.slug} aria-pressed="false">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      <path
+        d="M12 20.5 4.2 12.9a5 5 0 0 1 7.1-7l.7.7.7-.7a5 5 0 0 1 7.1 7z"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linejoin="round"
+      ></path>
+    </svg>
+    <span>{t('save.save')}</span>
+  </Button>
+  <span class="message small problem" role="alert"></span>
+</p>
+
+<script>
+  import { get, post } from '../client/api.ts';
+  import { isSignedIn, setSignedIn } from '../client/person.ts';
+  import { t } from '../i18n/index.ts';
+
+  const button = document.querySelector<HTMLButtonElement>('[data-save]')!;
+  const message = button.parentElement!.querySelector('[role=alert]')!;
+  const slug = button.dataset['save']!;
+  const waiting = 'zuno.save';
+
+  const show = (saved: boolean) => {
+    button.setAttribute('aria-pressed', String(saved));
+    button.querySelector('span')!.textContent = t(saved ? 'save.saved' : 'save.save');
+  };
+
+  function signIn() {
+    // Remembered for this tab only, so the product is saved as soon as the person comes back.
+    sessionStorage.setItem(waiting, slug);
+    location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+  }
+
+  async function save(saved: boolean) {
+    if (button.getAttribute('aria-busy') === 'true') return;
+    message.textContent = '';
+    button.setAttribute('aria-busy', 'true');
+    const answer = await post<{ saved: boolean }>('/api/wishlist', { slug, saved });
+    button.setAttribute('aria-busy', 'false');
+    if (answer.ok) show(answer.data.saved);
+    else if (answer.status === 401) {
+      setSignedIn(false);
+      signIn();
+    } else message.textContent = answer.message;
+  }
+
+  button.addEventListener('click', () => {
+    if (!isSignedIn()) signIn();
+    else void save(button.getAttribute('aria-pressed') !== 'true');
+  });
+
+  if (isSignedIn()) {
+    if (sessionStorage.getItem(waiting) === slug) void save(true);
+    else {
+      void get<{ slugs: string[] }>('/api/wishlist').then((answer) => {
+        if (answer.ok) show(answer.data.slugs.includes(slug));
+        else if (answer.status === 401) setSignedIn(false);
+      });
+    }
+    sessionStorage.removeItem(waiting);
+  }
+</script>
+
+<style>
+  .save {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin-bottom: 22px;
+  }
+  svg {
+    margin: -2px 10px 0 -4px;
+    fill: none;
+  }
+  [aria-pressed='true'] svg {
+    fill: currentColor;
+  }
+</style>

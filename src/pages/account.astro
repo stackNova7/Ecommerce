@@ -1,13 +1,17 @@
 ---
 import SignOut from '../components/SignOut.astro';
 import Button from '../components/ui/Button.astro';
+import ProductCard from '../components/ProductCard.astro';
 import { findViewer } from '../auth/viewer.ts';
+import { withDb } from '../db/client.ts';
+import { listSaved } from '../db/queries/saved.ts';
 import { t } from '../i18n/index.ts';
 import Store from '../layouts/Store.astro';
 import { settings } from '../server.ts';
 
 const viewer = await findViewer(settings, Astro.request.headers);
 if (!viewer) return Astro.redirect('/login?next=/account');
+const saved = await withDb(settings.DB, (db) => listSaved(db, viewer.id));
 Astro.response.headers.set('cache-control', 'private, no-store');
 ---
 
@@ -20,13 +24,41 @@ Astro.response.headers.set('cache-control', 'private, no-store');
       {viewer.role && <Button href="/admin">{t('account.admin')}</Button>}
       <SignOut />
     </div>
+
+    <section aria-labelledby="saved-title">
+      <h2 id="saved-title">{t('save.title')}</h2>
+      {saved.length ? (
+        <ul class="grid">
+          {saved.map((product) => (
+            <li>
+              <ProductCard product={product} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="soft">{t('save.empty')}</p>
+      )}
+    </section>
   </div>
 </Store>
+
+<script>
+  import { setSignedIn } from '../client/person.ts';
+
+  // This page only opens for someone who is signed in, however they did it.
+  setSignedIn(true);
+</script>
 
 <style>
   p {
     margin-top: 14px;
     overflow-wrap: anywhere;
+  }
+  section {
+    margin-top: 64px;
+  }
+  .grid {
+    margin-top: 28px;
   }
   .actions {
     display: flex;

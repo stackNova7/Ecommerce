@@ -1,6 +1,7 @@
 ---
 import '../styles/base.css';
 import { t } from '../i18n/index.ts';
+import WhatsApp from '../components/WhatsApp.astro';
 import { settings } from '../server.ts';
 
 type Props = {
@@ -67,7 +68,12 @@ const address = new URL(Astro.url.pathname, settings.SITE_URL).href;
           </div>
           <div>
             <dt>{t('footer.care')}</dt>
-            <dd>{t('footer.careText')}</dd>
+            <dd>
+              {t('footer.careText')}
+              <div>
+                <WhatsApp />
+              </div>
+            </dd>
           </div>
           <div>
             <dt>{t('footer.grievance')}</dt>

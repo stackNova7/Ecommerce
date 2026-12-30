@@ -29,6 +29,13 @@
       "when": 1798673858364,
       "tag": "0003_search_text",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798674534611,
+      "tag": "0004_stock_alert_tries",
+      "breakpoints": true
     }
   ]
 }

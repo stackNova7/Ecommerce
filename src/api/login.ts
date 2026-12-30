@@ -1,15 +1,16 @@
 import { sql } from 'drizzle-orm';
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { z } from 'zod';
 import { createLogin } from '../auth/login.ts';
+import { safeNext } from '../domain/links.ts';
 import { withDb } from '../db/client.ts';
 import { useLimit } from '../db/queries/limits.ts';
 import { logError } from '../services/log.ts';
 import { isPerson } from '../services/person-check.ts';
 import { problem } from './errors.ts';
+import { body, Email, visitorAddress } from './input.ts';
 import type { ApiEnv } from './types.ts';
 
-const Email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 const CodeRequest = z.object({ email: Email, person: z.string().max(4096).default('') });
 const CodeCheck = z.object({
   email: Email,
@@ -22,9 +23,6 @@ const CodeCheck = z.object({
 const codesPerEmail = { max: 5, minutes: 60 };
 const codesPerAddress = { max: 20, minutes: 60 };
 const triesPerAddress = { max: 30, minutes: 15 };
-
-const visitorAddress = (c: Context) => c.req.header('cf-connecting-ip') ?? 'unknown';
-const body = (c: Context) => c.req.json().catch(() => null);
 
 export const login = new Hono<ApiEnv>();
 
@@ -87,6 +85,29 @@ login.post('/check', async (c) => {
     }
     for (const cookie of answer.headers.getSetCookie()) c.header('set-cookie', cookie, { append: true });
     return c.json({ signedIn: true });
+  });
+});
+
+/** Starts a Google sign-in and answers with Google's address. The browser then goes there. */
+login.post('/google', async (c) => {
+  if (!c.env.GOOGLE_CLIENT_ID) return problem(c, 404, 'notFound');
+  const input = z.object({ next: z.string().max(500) }).safeParse(await body(c));
+  const next = safeNext(input.success ? input.data.next : null);
+  return withDb(c.env.DB, async (db) => {
+    const answer = await createLogin(db, c.env).api.signInSocial({
+      body: {
+        provider: 'google',
+        callbackURL: next,
+        errorCallbackURL: `/login?google=failed&next=${encodeURIComponent(next)}`,
+        disableRedirect: true,
+      },
+      headers: c.req.raw.headers,
+      asResponse: true,
+    });
+    const { url } = (await answer.json()) as { url?: string };
+    if (!answer.ok || !url) return problem(c, 502, 'google');
+    for (const cookie of answer.headers.getSetCookie()) c.header('set-cookie', cookie, { append: true });
+    return c.json({ url });
   });
 });
 

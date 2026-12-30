@@ -216,6 +216,7 @@ export const stockAlerts = pgTable(
     createdAt: time('created_at').notNull().defaultNow(),
     /** Set just before the email goes out, so nobody gets two. */
     sentAt: time('sent_at'),
+    tries: smallint('tries').notNull().default(0),
   },
   (t) => [
     uniqueIndex('stock_alerts_one_waiting')

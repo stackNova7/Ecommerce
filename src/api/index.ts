@@ -1,10 +1,12 @@
 import { Hono } from 'hono';
+import { createLogin } from '../auth/login.ts';
 import { withDb } from '../db/client.ts';
 import { listZones } from '../db/queries/catalogue.ts';
 import { logError } from '../services/log.ts';
 import { admin } from './admin.ts';
 import { problem } from './errors.ts';
 import { login } from './login.ts';
+import { shopper } from './shopper.ts';
 import type { ApiEnv } from './types.ts';
 
 export const api = new Hono<ApiEnv>();
@@ -27,7 +29,14 @@ api.get('/delivery/zones', async (c) => {
   return c.json({ zones });
 });
 
+api.route('/', shopper);
 api.route('/login', login);
+// Google sends people back here. The login library checks the answer and signs them in.
+api.get('/auth/callback/google', (c) =>
+  c.env.GOOGLE_CLIENT_ID
+    ? withDb(c.env.DB, (db) => createLogin(db, c.env).handler(c.req.raw))
+    : problem(c, 404, 'notFound'),
+);
 api.route('/admin', admin);
 
 api.all('*', (c) => problem(c, 404, 'notFoundTitle'));

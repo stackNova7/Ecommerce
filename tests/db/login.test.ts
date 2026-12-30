@@ -2,18 +2,7 @@ import type { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connect } from '../../scripts/database.ts';
 import { makeStaff } from '../../scripts/people.ts';
-import { api } from '../../src/api/index.ts';
-import type { Settings } from '../../src/settings.ts';
-import { open, ownerUrl, storeUrl } from './helpers.ts';
-
-const site = 'http://localhost:4321';
-const settings: Settings = {
-  APP_ENV: 'local',
-  SITE_URL: site,
-  AUTH_SECRET: 'a-secret-used-only-by-tests-0123456789',
-  DB: { connectionString: storeUrl },
-  DB_CACHED: { connectionString: storeUrl },
-};
+import { errorOf, lastCode as codeFor, open, ownerUrl, read, send, signIn as signInAs } from './helpers.ts';
 
 let owner: Client;
 beforeAll(async () => {
@@ -22,48 +11,11 @@ beforeAll(async () => {
 afterAll(() => owner.end());
 beforeEach(() => owner.query('truncate rate_limits, dev_emails, verifications, users cascade'));
 
-type Extra = { cookie?: string; ip?: string; origin?: string; env?: Partial<Settings> };
-async function send(
-  path: string,
-  body: unknown,
-  { cookie, ip = '10.0.0.1', origin = site, env = {} }: Extra = {},
-) {
-  const headers: Record<string, string> = {
-    'content-type': 'application/json',
-    'cf-connecting-ip': ip,
-    origin,
-  };
-  if (cookie) headers['cookie'] = cookie;
-  return api.request(
-    new Request(site + path, { method: 'POST', headers, body: JSON.stringify(body) }),
-    {},
-    { ...settings, ...env },
-  );
-}
-const errorOf = async (response: Response) =>
-  ((await response.json()) as { error: { code: string; message: string } }).error.code;
-const stock = (cookie?: string) =>
-  api.request(`${site}/admin/stock`, cookie ? { headers: { cookie } } : {}, settings);
-
-async function lastCode(email: string) {
-  const { rows } = await owner.query(
-    'select subject from dev_emails where recipient = $1 order by created_at desc limit 1',
-    [email.trim().toLowerCase()],
-  );
-  return (rows[0].subject as string).slice(0, 6);
-}
-async function signIn(email: string) {
-  expect((await send('/login/code', { email })).status).toBe(200);
-  const response = await send('/login/check', { email, code: await lastCode(email) });
-  expect(response.status).toBe(200);
-  const cookie = response.headers.getSetCookie();
-  expect(cookie[0]).toMatch(/HttpOnly/i);
-  expect(cookie[0]).toMatch(/SameSite=Lax/i);
-  return cookie.map((line) => line.split(';')[0]).join('; ');
-}
-async function signedInWithNewestCode(email = 'asha@example.com') {
-  return (await send('/login/check', { email, code: await lastCode(email) })).ok;
-}
+const lastCode = (email: string) => codeFor(owner, email);
+const signIn = (email: string) => signInAs(owner, email);
+const stock = (cookie?: string) => read('/admin/stock', cookie);
+const signedInWithNewestCode = async (email = 'asha@example.com') =>
+  (await send('/login/check', { email, code: await lastCode(email) })).ok;
 const wrong = (code: string) => (code === '111111' ? '222222' : '111111');
 
 describe('sign in by email code', () => {
@@ -196,7 +148,7 @@ describe('protection', () => {
   });
 
   it('answers unknown addresses in the same error shape', async () => {
-    const response = await api.request(`${site}/nothing`, {}, settings);
+    const response = await read('/nothing');
     expect([response.status, await errorOf(response)]).toEqual([404, 'notFoundTitle']);
   });
 });

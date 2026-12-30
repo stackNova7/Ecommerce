@@ -178,3 +178,56 @@ test('the shop can be searched, filtered and shared', async ({ page }) => {
   await expect(page.locator('[data-card]')).toHaveCount(1);
   expect((await page.goto('/shop/nowhere'))?.status()).toBe(404);
 });
+
+test('a sold-out product can be asked for, and any product saved', async ({ page }, info) => {
+  test.slow(); // Signs in.
+  const email = `saver-${info.project.name}-${Date.now()}@example.com`;
+  await page.goto('/p/steel-bottle-1-litre');
+  const alert = page.getByLabel('Email me when it is back');
+  await expect(alert).toBeHidden();
+  await expect(page.getByRole('row', { name: 'Lowest price in 30 days' })).toContainText('₹1,199');
+  await page.getByRole('radio', { name: 'Moss' }).check();
+  await expect(page.getByRole('row', { name: 'Lowest price in 30 days' })).toBeHidden();
+  await alert.fill('asha@');
+  await alert.press('Enter');
+  await expect(page.getByText('Enter an email address')).toBeVisible();
+  await alert.fill(email);
+  await page.getByRole('button', { name: 'Email me' }).click();
+  await expect(page.getByText(`We will send one email to ${email}`)).toBeVisible();
+  await checkLayout(page);
+
+  await page.getByRole('button', { name: 'Save for later' }).click();
+  await signIn(page, email);
+  // Back on the same version, and saved without a second press.
+  await expect(page).toHaveURL('/p/steel-bottle-1-litre?v=BTL-1L-MOS');
+  const saved = page.getByRole('button', { name: 'Saved' });
+  await expect(saved).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('link', { name: 'Account' }).click();
+  await expect(page.locator('[data-card]')).toContainText('Steel bottle');
+  await checkLayout(page);
+  await page.locator('[data-card]').click();
+  await saved.click();
+  await expect(page.getByRole('button', { name: 'Save for later' })).toBeVisible();
+  await page.goto('/account');
+  await expect(page.getByText('Products you save appear here.')).toBeVisible();
+});
+
+test('the price history can be read with a mouse, a keyboard or a table', async ({ page }) => {
+  await page.goto('/p/steel-bottle-1-litre');
+  const past = page.locator('[data-history]:visible');
+  await expect(past.getByText('Lowest in the last 30 days')).toContainText('₹1,199');
+  const chart = past.getByRole('group', { name: /Price chart/ });
+  await chart.locator('.plot').hover({ position: { x: 2, y: 20 } });
+  await expect(chart.getByRole('status')).toContainText('₹1,499');
+  await past.getByText('Every price as a table').click();
+  await expect(past.getByRole('row')).toHaveCount(6);
+  await page.keyboard.press('Tab');
+  await expect(chart).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(chart.getByRole('status')).toContainText('₹1,299');
+  for (let i = 0; i < 15; i++) await page.keyboard.press('ArrowLeft');
+  await expect(chart.getByRole('status')).toContainText('₹1,199');
+  await page.getByRole('radio', { name: 'Moss' }).check();
+  await expect(past.getByText('The price has been the same since')).toBeVisible();
+  await expect(chart).toBeHidden();
+});

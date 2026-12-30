@@ -3,7 +3,9 @@ import { middleware, pages } from 'astro/hono';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { api } from './api/index.ts';
 import type { ApiEnv } from './api/types.ts';
+import { everyMinute } from './jobs.ts';
 import { keepPages } from './services/page-store.ts';
+import type { Settings } from './settings.ts';
 
 const app = new Hono<ApiEnv>();
 
@@ -25,4 +27,7 @@ app.use(cf() as unknown as MiddlewareHandler<ApiEnv>);
 app.use(middleware());
 app.use(pages());
 
-export default app;
+export default {
+  fetch: app.fetch,
+  scheduled: (_event: unknown, env: Settings) => everyMinute(env),
+};

@@ -1,0 +1,65 @@
+---
+import Button from './ui/Button.astro';
+import Field from './ui/Field.astro';
+import { t } from '../i18n/index.ts';
+
+type Props = { sku: string; hidden: boolean };
+const { sku, hidden } = Astro.props;
+---
+
+<form data-alert={sku} hidden={hidden} novalidate>
+  <Field
+    id="alert-email"
+    label={t('alert.label')}
+    type="email"
+    autocomplete="email"
+    autocapitalize="none"
+    spellcheck="false"
+    aria-describedby="alert-message"
+  />
+  <Button type="submit">{t('alert.button')}</Button>
+  <p class="message small" id="alert-message" role="status" data-message></p>
+</form>
+
+<script>
+  import { post } from '../client/api.ts';
+  import { t } from '../i18n/index.ts';
+
+  for (const form of document.querySelectorAll<HTMLFormElement>('[data-alert]')) {
+    const input = form.querySelector('input')!;
+    const button = form.querySelector('button')!;
+    const message = form.querySelector<HTMLElement>('[data-message]')!;
+    const say = (text: string, problem = false) => {
+      message.textContent = text;
+      message.classList.toggle('problem', problem);
+      input.setAttribute('aria-invalid', String(problem));
+    };
+    form.addEventListener('reset', () => say(''));
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (button.getAttribute('aria-busy') === 'true') return;
+      button.setAttribute('aria-busy', 'true');
+      const answer = await post('/api/stock-alerts', { sku: form.dataset['alert'], email: input.value });
+      button.setAttribute('aria-busy', 'false');
+      if (answer.ok) say(t('alert.saved', { email: input.value.trim() }));
+      else {
+        say(answer.message, true);
+        input.focus();
+      }
+    });
+  }
+</script>
+
+<style>
+  form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 8px;
+    align-items: end;
+    max-width: 430px;
+    margin-bottom: 10px;
+  }
+  .message {
+    grid-column: 1 / -1;
+  }
+</style>
