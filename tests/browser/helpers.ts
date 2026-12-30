@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { adminUrl, connect } from '../../scripts/database.ts';
 import { makeStaff } from '../../scripts/people.ts';
 
-const browserDatabase = () => {
+export const browserDatabase = () => {
   const url = new URL(adminUrl);
   url.pathname = '/zuno_browser';
   return url.toString();

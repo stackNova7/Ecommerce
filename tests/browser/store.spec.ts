@@ -70,7 +70,7 @@ test('a pincode check that fails says so and can be tried again', async ({ page 
 });
 
 test('only staff can open admin', async ({ page }, info) => {
-  const email = `owner-${info.project.name}@example.com`;
+  const email = `owner-${info.project.name}-${Date.now()}@example.com`;
 
   await page.goto('/admin');
   await expect(page).toHaveURL(/\/login\?next=\/admin/);
@@ -102,7 +102,7 @@ test('only staff can open admin', async ({ page }, info) => {
 });
 
 test('sign-in explains mistakes and returns to the account', async ({ page }, info) => {
-  const email = `asha-${info.project.name}@example.com`;
+  const email = `asha-${info.project.name}-${Date.now()}@example.com`;
   await page.goto('/account');
   await page.getByLabel('Email', { exact: true }).fill('asha');
   await page.getByRole('button', { name: 'Email me a code' }).click();

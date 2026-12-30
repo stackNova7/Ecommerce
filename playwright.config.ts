@@ -5,9 +5,10 @@ const port = 4331;
 export default defineConfig({
   testDir: 'tests/browser',
   outputDir: 'test-results',
+  globalSetup: './tests/browser/setup.ts',
   fullyParallel: true,
   // More browsers at once than this makes an ordinary laptop too slow to be a fair test.
-  workers: 3,
+  workers: 2,
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   // The laptop's own Chrome is used, so no browser is downloaded.
