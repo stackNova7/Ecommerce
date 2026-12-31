@@ -29,5 +29,6 @@ app.use(pages());
 
 export default {
   fetch: app.fetch,
-  scheduled: (_event: unknown, env: Settings) => everyMinute(env),
+  scheduled: (event: { scheduledTime: number }, env: Settings) =>
+    everyMinute(env, new Date(event.scheduledTime)),
 };

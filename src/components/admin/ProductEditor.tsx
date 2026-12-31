@@ -3,7 +3,7 @@ import { get, post, put } from '../../client/api.ts';
 import type { EditorDepartment, EditorProduct } from '../../db/queries/products.ts';
 import { fieldProblems, ProductInput } from '../../domain/product-input.ts';
 import { t } from '../../i18n/index.ts';
-import { focusFirstProblem, SelectField, TextArea, TextField } from './fields.tsx';
+import { focusFirstProblem, SelectField, TextArea, TextField } from '../ui/fields.tsx';
 import PhotoFields from './PhotoFields.tsx';
 import { emptyDraft, toDraft, toInput, type Draft } from './product-draft.ts';
 import VersionFields from './VersionFields.tsx';

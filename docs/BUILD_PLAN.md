@@ -301,7 +301,7 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 
 ### Stage 3: Cart and checkout
 
-- [ ] Cart for guests and users, merged at login
+- [x] Cart for guests and users, merged at login
 - [ ] Delivery zones by pincode with an admin screen, home-state limit, saved addresses
 - [ ] Coupons
 - [ ] Checkout, Razorpay test payments, notifications, unpaid-order check

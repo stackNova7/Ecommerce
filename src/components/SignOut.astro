@@ -10,6 +10,7 @@ import { t } from '../i18n/index.ts';
 
 <script>
   import { post } from '../client/api.ts';
+  import { setCartCount } from '../client/cart.ts';
   import { setSignedIn } from '../client/person.ts';
 
   for (const button of document.querySelectorAll('[data-sign-out]')) {
@@ -17,6 +18,7 @@ import { t } from '../i18n/index.ts';
       const answer = await post('/api/login/out');
       if (answer.ok) {
         setSignedIn(false);
+        setCartCount(0); // The cart stays with the account.
         location.assign('/');
       } else document.querySelector('[data-sign-out-message]')!.textContent = answer.message;
     });

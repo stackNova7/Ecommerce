@@ -1,0 +1,164 @@
+.cart .note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 20px;
+  min-height: 44px;
+}
+.cart .note:focus {
+  outline: none;
+}
+.cart .problem {
+  color: var(--problem);
+}
+.cart .empty {
+  display: grid;
+  justify-items: start;
+  gap: 24px;
+}
+.cart .columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 400px);
+  gap: 32px clamp(32px, 6vw, 110px);
+  align-items: start;
+}
+.cart h2 {
+  font-size: 28px;
+}
+.cart section {
+  margin-top: 44px;
+}
+.cart section > p {
+  margin-block: 8px 20px;
+}
+.cart .lines li {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  grid-template-rows: 1fr auto;
+  gap: 4px 24px;
+  padding-block: 24px;
+  border-top: 1px solid var(--line);
+}
+.cart .lines li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.cart .lines img,
+.cart .no-picture {
+  grid-row: 1 / -1;
+  width: 120px;
+  height: 150px;
+  object-fit: cover;
+  background: var(--raised);
+}
+.cart .name {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: -9px;
+  font-size: 20px;
+  line-height: 1.25;
+  text-decoration: none;
+}
+.cart a.name:hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+  text-decoration-thickness: 1px;
+}
+.cart .line-price {
+  font-size: 20px;
+  text-align: right;
+}
+.cart .line-price span {
+  display: block;
+}
+.cart .controls {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 24px;
+}
+.cart .controls .field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+.cart .controls select {
+  width: 84px;
+  min-height: 44px;
+}
+.cart .controls .text-button {
+  margin-left: auto;
+}
+.cart aside {
+  position: sticky;
+  top: 24px;
+  display: grid;
+  gap: 18px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.cart aside form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+}
+.cart aside form .button {
+  margin-top: 29.5px;
+}
+.cart aside .field .problem {
+  margin-top: 6px;
+}
+.cart table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.cart th {
+  padding: 9px 16px 9px 0;
+  font-weight: 400;
+  text-align: left;
+}
+.cart td {
+  padding: 9px 0;
+  text-align: right;
+}
+.cart .sum > * {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 22px;
+}
+@media (max-width: 960px) {
+  .cart .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cart aside {
+    position: static;
+  }
+}
+@media (max-width: 560px) {
+  .cart .lines li {
+    grid-template-columns: 88px minmax(0, 1fr);
+    grid-template-rows: none;
+    gap: 4px 16px;
+  }
+  .cart .lines img,
+  .cart .no-picture {
+    grid-row: 1 / span 2;
+    width: 88px;
+    height: 110px;
+  }
+  .cart .line-price {
+    text-align: left;
+  }
+  .cart .line-price span {
+    display: inline;
+    margin-left: 10px;
+  }
+  .cart .controls {
+    grid-column: 1 / -1;
+    margin-top: 6px;
+  }
+}

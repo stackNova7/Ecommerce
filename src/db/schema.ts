@@ -336,6 +336,47 @@ export const wishlistItems = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.productId] })],
 );
 
+/* Buying */
+
+/** One cart for each signed-in person, and one for each browser where nobody is signed in. */
+export const carts = pgTable(
+  'carts',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .unique()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** The browser holds the token itself. Only its hash is kept, so a leaked table opens no cart. */
+    tokenHash: text('token_hash').unique(),
+    pincode: text('pincode'),
+    ...stamps,
+  },
+  (t) => [
+    index('carts_updated').on(t.updatedAt),
+    check('carts_one_holder', sql`(${t.userId} is null) <> (${t.tokenHash} is null)`),
+  ],
+);
+
+export const cartItems = pgTable(
+  'cart_items',
+  {
+    cartId: uuid('cart_id')
+      .notNull()
+      .references(() => carts.id, { onDelete: 'cascade' }),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variants.id, { onDelete: 'cascade' }),
+    quantity: smallint('quantity').notNull(),
+    /** The price when it was added, so the cart can say that it has changed. */
+    pricePaise: integer('price_paise').notNull(),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.cartId, t.variantId] }),
+    check('cart_items_quantity', sql`${t.quantity} between 1 and 10`),
+  ],
+);
+
 /* Running the store */
 
 export const rateLimits = pgTable('rate_limits', {

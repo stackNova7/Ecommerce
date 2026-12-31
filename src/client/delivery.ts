@@ -20,6 +20,14 @@ export function savedPincode(): string | null {
   }
 }
 
+export function rememberPincode(pincode: string) {
+  try {
+    localStorage.setItem(place, pincode);
+  } catch {
+    // Not remembered for next time.
+  }
+}
+
 /** Checks a pincode, remembers it if we deliver there, and tells every price on the page. */
 export async function chooseDelivery(input: string): Promise<DeliveryAnswer> {
   if (!cleanPincode(input)) return { status: 'invalid' };
@@ -31,13 +39,7 @@ export async function chooseDelivery(input: string): Promise<DeliveryAnswer> {
     zones = null;
     throw error;
   }
-  if (answer.status !== 'invalid') {
-    try {
-      localStorage.setItem(place, answer.pincode);
-    } catch {
-      // Not remembered for next time.
-    }
-  }
+  if (answer.status !== 'invalid') rememberPincode(answer.pincode);
   latest = answer;
   for (const listener of listeners) listener(answer);
   return answer;

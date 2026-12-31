@@ -13,11 +13,15 @@ const staffHours = 12;
 /** Who is making this request, or null when nobody is signed in. */
 export async function findViewer(settings: ViewerSettings, headers: Headers): Promise<Viewer | null> {
   // Most visitors are not signed in, so the database is not even opened for them.
-  if (!headers.get('cookie')?.includes('zuno.session_token')) return null;
-  return withDb(settings.DB, (db) => readViewer(db, settings, headers));
+  if (!mayBeSignedIn(headers)) return null;
+  return withDb(settings.DB, (db) => viewerFrom(db, settings, headers));
 }
 
-async function readViewer(db: Db, settings: LoginSettings, headers: Headers): Promise<Viewer | null> {
+const mayBeSignedIn = (headers: Headers) => headers.get('cookie')?.includes('zuno.session_token') ?? false;
+
+/** The same, on a connection that is already open. */
+export async function viewerFrom(db: Db, settings: LoginSettings, headers: Headers): Promise<Viewer | null> {
+  if (!mayBeSignedIn(headers)) return null;
   const session = await createLogin(db, settings).api.getSession({ headers });
   if (!session) return null;
   const [staff] = await db

@@ -6,7 +6,7 @@ import { stockState } from '../../domain/stock.ts';
 import { stockText } from '../../domain/stock-text.ts';
 import { get } from '../../client/api.ts';
 import { t } from '../../i18n/index.ts';
-import { TextField } from './fields.tsx';
+import { TextField } from '../ui/fields.tsx';
 import './stock-table.css';
 
 type State = { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'ready'; rows: StockRow[] };

@@ -4,6 +4,7 @@ import { withDb } from '../db/client.ts';
 import { listZones } from '../db/queries/catalogue.ts';
 import { logError } from '../services/log.ts';
 import { admin, laptopPhotos } from './admin.ts';
+import { cart } from './cart.ts';
 import { problem } from './errors.ts';
 import { login } from './login.ts';
 import { shopper } from './shopper.ts';
@@ -32,6 +33,7 @@ api.get('/delivery/zones', async (c) => {
 });
 
 api.route('/', shopper);
+api.route('/cart', cart);
 api.route('/login', login);
 // Google sends people back here. The login library checks the answer and signs them in.
 api.get('/auth/callback/google', (c) =>

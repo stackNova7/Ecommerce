@@ -1,6 +1,6 @@
 import { optionNames, optionText, type OptionName } from '../../domain/options.ts';
 import { t } from '../../i18n/index.ts';
-import { TextField } from './fields.tsx';
+import { TextField } from '../ui/fields.tsx';
 import { emptyVersion, suggestSku, type Draft, type DraftVersion } from './product-draft.ts';
 
 type Props = {

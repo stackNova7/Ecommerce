@@ -1,4 +1,5 @@
 ---
+import AddToCart from '../../components/AddToCart.astro';
 import PincodeForm from '../../components/PincodeForm.astro';
 import PriceHistory from '../../components/PriceHistory.astro';
 import SaveButton from '../../components/SaveButton.astro';
@@ -184,6 +185,7 @@ const facts = {
         <span class="soft" data-arrives></span>
       </p>
 
+      <AddToCart sku={chosen.sku} hidden={shown.soldOut} />
       <StockAlert sku={chosen.sku} hidden={!shown.soldOut} />
       <SaveButton slug={product.slug} />
       <PincodeForm />
@@ -287,6 +289,10 @@ const facts = {
     for (const history of document.querySelectorAll<HTMLElement>('[data-history]')) {
       history.hidden = history.dataset['history'] !== version.sku;
     }
+    const add = part('add');
+    add.hidden = version.soldOut;
+    add.dataset['add'] = version.sku;
+    add.dispatchEvent(new Event('zuno:version'));
     const alert = part('alert') as HTMLFormElement;
     alert.hidden = !version.soldOut;
     alert.dataset['alert'] = version.sku;

@@ -3,7 +3,7 @@ import { uploadPhoto } from '../../client/photos.ts';
 import { optionText } from '../../domain/options.ts';
 import { pictureUrl } from '../../domain/pictures.ts';
 import { t } from '../../i18n/index.ts';
-import { SelectField, TextField } from './fields.tsx';
+import { SelectField, TextField } from '../ui/fields.tsx';
 import { newKey, type Draft, type DraftPicture } from './product-draft.ts';
 
 type Props = {

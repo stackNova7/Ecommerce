@@ -1,0 +1,76 @@
+---
+import Button from './ui/Button.astro';
+import { t } from '../i18n/index.ts';
+
+type Props = { sku: string; hidden: boolean };
+const { sku, hidden } = Astro.props;
+---
+
+<div class="add" data-add={sku} hidden={hidden}>
+  <Button>{t('cart.add')}</Button>
+  <p class="message" role="status">
+    <span data-message></span>
+    <a href="/cart" hidden>
+      {t('cart.view')}
+    </a>
+  </p>
+</div>
+
+<script>
+  import { post } from '../client/api.ts';
+  import { setCartCount, type CartAnswer } from '../client/cart.ts';
+  import { savedPincode } from '../client/delivery.ts';
+  import { t } from '../i18n/index.ts';
+
+  const box = document.querySelector<HTMLElement>('[data-add]')!;
+  const button = box.querySelector('button')!;
+  const message = box.querySelector<HTMLElement>('.message')!;
+  const link = message.querySelector('a')!;
+
+  function say(text: string, added: boolean) {
+    message.querySelector('[data-message]')!.textContent = text;
+    message.classList.toggle('problem', Boolean(text) && !added);
+    link.hidden = !added;
+  }
+
+  button.addEventListener('click', async () => {
+    if (button.getAttribute('aria-busy') === 'true') return;
+    const sku = box.dataset['add'];
+    button.setAttribute('aria-busy', 'true');
+    const answer = await post<CartAnswer>('/api/cart/items', { sku, pincode: savedPincode() });
+    button.setAttribute('aria-busy', 'false');
+    if (!answer.ok) return say(answer.message, false);
+    const { cart } = answer.data;
+    setCartCount(cart.count);
+    const held = cart.lines.find((line) => line.sku === sku)?.quantity ?? 1;
+    return say(held === 1 ? t('cart.added') : t('cart.addedMore', { count: held }), true);
+  });
+
+  // Another colour or size was chosen, so the last answer no longer fits.
+  box.addEventListener('zuno:version', () => say('', false));
+</script>
+
+<style>
+  .add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 20px;
+    margin-bottom: 14px;
+  }
+  .add :global(.button) {
+    min-width: min(100%, 260px);
+  }
+  @media (max-width: 560px) {
+    .add :global(.button) {
+      width: 100%;
+    }
+  }
+  a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-left: 6px;
+    text-underline-offset: 5px;
+  }
+</style>

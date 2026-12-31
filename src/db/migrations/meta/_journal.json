@@ -36,6 +36,13 @@
       "when": 1798674534611,
       "tag": "0004_stock_alert_tries",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798698103010,
+      "tag": "0005_carts",
+      "breakpoints": true
     }
   ]
 }

@@ -141,11 +141,17 @@ test('unknown pages say so', async ({ page }) => {
   }
 });
 
-test('the shop can be searched, filtered and shared', async ({ page }) => {
+test('the shop can be searched, filtered and shared', async ({ page }, info) => {
   await page.goto('/');
-  await page.getByRole('link', { name: 'Search' }).click();
   const search = page.getByRole('searchbox', { name: 'Search products' });
-  await expect(search).toBeFocused();
+  if (info.project.name === 'phone') {
+    // A narrow header has no room for the search link. The products page opens with the field.
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Products' }).click();
+    await expect(search).toBeInViewport();
+  } else {
+    await page.getByRole('link', { name: 'Search' }).click();
+    await expect(search).toBeFocused();
+  }
   await search.fill('botle');
   await search.press('Enter');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Results for “botle”');

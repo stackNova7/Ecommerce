@@ -83,6 +83,7 @@ const personKey = settings.TURNSTILE_SITE_KEY || null;
 
 <script>
   import { post } from '../client/api.ts';
+  import { forgetCartCount } from '../client/cart.ts';
   import { setSignedIn } from '../client/person.ts';
   import { t } from '../i18n/index.ts';
 
@@ -147,6 +148,7 @@ const personKey = settings.TURNSTILE_SITE_KEY || null;
       const answer = await post('/api/login/check', { email: email.value, code: code.value });
       if (answer.ok) {
         setSignedIn(true);
+        forgetCartCount();
         location.assign(page.dataset['next']!);
         return;
       }
@@ -164,6 +166,7 @@ const personKey = settings.TURNSTILE_SITE_KEY || null;
     button.setAttribute('aria-busy', 'false');
     if (answer.ok) {
       setSignedIn(true); // Corrected by the first page that asks, if Google says no.
+      forgetCartCount();
       location.assign(answer.data.url);
     } else google.querySelector('[role=alert]')!.textContent = answer.message;
   });

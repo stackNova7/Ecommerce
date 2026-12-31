@@ -50,8 +50,14 @@ const address = new URL(Astro.url.pathname, settings.SITE_URL).href;
         </a>
         <nav aria-label="Main">
           <a href="/shop">{t('nav.products')}</a>
-          <a href="/shop#search">{t('nav.search')}</a>
+          <a class="search" href="/shop#search">
+            {t('nav.search')}
+          </a>
           <a href="/account">{t('nav.account')}</a>
+          <a href="/cart" data-cart>
+            {t('nav.cart')}
+            <span class="count numbers" aria-hidden="true" data-cart-count></span>
+          </a>
         </nav>
       </div>
     </header>
@@ -84,6 +90,24 @@ const address = new URL(Astro.url.pathname, settings.SITE_URL).href;
     </footer>
   </body>
 </html>
+
+<script>
+  import { cartCount, refreshCartCount } from '../client/cart.ts';
+  import { t } from '../i18n/index.ts';
+
+  // Pages are kept for everyone, so the number in the header is filled in here.
+  const link = document.querySelector<HTMLElement>('[data-cart]')!;
+  const show = (count: number) => {
+    link.querySelector('[data-cart-count]')!.textContent = count ? String(count) : '';
+    if (count) link.setAttribute('aria-label', t('nav.cartCount', { count }));
+    else link.removeAttribute('aria-label');
+  };
+  show(cartCount());
+  addEventListener('zuno:cart', (event) => show((event as CustomEvent<number>).detail));
+  addEventListener('storage', () => show(cartCount())); // Another tab changed the cart.
+  addEventListener('pageshow', () => show(cartCount())); // Someone pressed Back.
+  void refreshCartCount();
+</script>
 
 <style>
   .skip {
@@ -136,6 +160,24 @@ const address = new URL(Astro.url.pathname, settings.SITE_URL).href;
   nav a {
     font-size: 16px;
     text-underline-offset: 6px;
+  }
+  .count:not(:empty) {
+    min-width: 24px;
+    margin-left: 7px;
+    padding: 1px 7px 0;
+    border-radius: 12px;
+    background: var(--action);
+    color: var(--on-action);
+    font-size: 14px;
+    font-weight: 560;
+    line-height: 22px;
+    text-align: center;
+  }
+  /* The products page opens with the search field, so a narrow screen loses nothing. */
+  @media (max-width: 480px) {
+    .search {
+      display: none !important;
+    }
   }
   nav a:hover {
     text-decoration: underline;
