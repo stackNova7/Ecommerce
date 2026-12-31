@@ -7,7 +7,7 @@ import { fieldProblems } from '../../domain/fields.ts';
 import { formatRupees, readRupees } from '../../domain/money.ts';
 import { isInside, stateNames, statesOf, type State } from '../../domain/states.ts';
 import { t } from '../../i18n/index.ts';
-import { focusFirstProblem, SelectField, TextArea, TextField } from '../ui/fields.tsx';
+import { SelectField, showProblems, TextArea, TextField } from '../ui/fields.tsx';
 import './editor.css';
 
 type Delivery = { zones: EditorZone[]; rule: DeliveryRule };
@@ -103,11 +103,11 @@ function ZoneForm({ zone, rule, done }: FormProps) {
       cashAllowed: draft.cashAllowed,
       isActive: draft.isActive,
     };
-    const refuse = (fields: Record<string, string>, text: string) => {
-      setProblems(fields);
-      setMessage({ text, bad: true });
-      focusFirstProblem(form.current);
-    };
+    const refuse = (fields: Record<string, string>, text: string) =>
+      showProblems(form.current, () => {
+        setProblems(fields);
+        setMessage({ text, bad: true });
+      });
     const checked = ZoneInput.safeParse(input);
     if (!checked.success) return refuse(fieldProblems(checked.error), t('error.fields'));
     setSaving(true);

@@ -5,7 +5,7 @@ import { findDelivery, type Zone } from '../../domain/delivery.ts';
 import { fieldProblems } from '../../domain/fields.ts';
 import { stateNames, statesOf } from '../../domain/states.ts';
 import { t } from '../../i18n/index.ts';
-import { focusFirstProblem, SelectField, TextField } from '../ui/fields.tsx';
+import { SelectField, showProblems, TextField } from '../ui/fields.tsx';
 import './addresses.css';
 
 type List = { addresses: Address[] };
@@ -179,11 +179,11 @@ function AddressForm({ address, saved, cancel }: FormProps) {
 
   async function save() {
     if (saving) return;
-    const refuse = (fields: Record<string, string>, text: string) => {
-      setProblems(fields);
-      setMessage(text);
-      focusFirstProblem(form.current);
-    };
+    const refuse = (fields: Record<string, string>, text: string) =>
+      showProblems(form.current, () => {
+        setProblems(fields);
+        setMessage(text);
+      });
     const checked = AddressInput.safeParse(draft);
     if (!checked.success) return refuse(fieldProblems(checked.error), t('error.fields'));
     setSaving(true);

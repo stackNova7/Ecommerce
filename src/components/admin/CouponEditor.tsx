@@ -7,7 +7,7 @@ import { fieldProblems } from '../../domain/fields.ts';
 import { readRupees } from '../../domain/money.ts';
 import { shortDate } from '../../domain/price-history.ts';
 import { t } from '../../i18n/index.ts';
-import { focusFirstProblem, SelectField, TextField } from '../ui/fields.tsx';
+import { SelectField, showProblems, TextField } from '../ui/fields.tsx';
 import './editor.css';
 
 /** What a shopper with a large enough cart would find: "works now", "ended 5 Jan"… */
@@ -114,11 +114,11 @@ function CouponForm({ coupon, done }: { coupon: StoredCoupon | null; done: () =>
       maxPerPerson: number(draft.maxPerPerson),
       isActive: draft.isActive,
     };
-    const refuse = (fields: Record<string, string>, text: string) => {
-      setProblems(fields);
-      setMessage({ text, bad: true });
-      focusFirstProblem(form.current);
-    };
+    const refuse = (fields: Record<string, string>, text: string) =>
+      showProblems(form.current, () => {
+        setProblems(fields);
+        setMessage({ text, bad: true });
+      });
     const checked = CouponInput.safeParse(input);
     const wrong = checked.success ? {} : fieldProblems(checked.error);
     if (!coupon && !CouponCode.safeParse(draft.code).success) wrong['code'] = t('input.code');

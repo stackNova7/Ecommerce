@@ -4,7 +4,7 @@ import type { EditorDepartment } from '../../db/queries/products.ts';
 import { fieldProblems } from '../../domain/fields.ts';
 import { DepartmentInput } from '../../domain/product-input.ts';
 import { t } from '../../i18n/index.ts';
-import { focusFirstProblem, SelectField, TextField } from '../ui/fields.tsx';
+import { SelectField, showProblems, TextField } from '../ui/fields.tsx';
 import './editor.css';
 
 type DraftDetail = {
@@ -100,11 +100,11 @@ function DepartmentForm({ department, position, done }: FormProps) {
         choices: [...new Set(choices.split(',').map((choice) => choice.trim()))].filter(Boolean),
       })),
     };
-    const refuse = (fields: Record<string, string>, text: string) => {
-      setProblems(fields);
-      setMessage({ text, bad: true });
-      focusFirstProblem(form.current);
-    };
+    const refuse = (fields: Record<string, string>, text: string) =>
+      showProblems(form.current, () => {
+        setProblems(fields);
+        setMessage({ text, bad: true });
+      });
     const checked = DepartmentInput.safeParse(input);
     if (!checked.success) return refuse(fieldProblems(checked.error), t('error.fields'));
     setSaving(true);

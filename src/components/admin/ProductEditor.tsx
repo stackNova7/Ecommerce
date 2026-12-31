@@ -4,7 +4,7 @@ import type { EditorDepartment, EditorProduct } from '../../db/queries/products.
 import { fieldProblems } from '../../domain/fields.ts';
 import { ProductInput } from '../../domain/product-input.ts';
 import { t } from '../../i18n/index.ts';
-import { focusFirstProblem, SelectField, TextArea, TextField } from '../ui/fields.tsx';
+import { SelectField, showProblems, TextArea, TextField } from '../ui/fields.tsx';
 import PhotoFields from './PhotoFields.tsx';
 import { emptyDraft, toDraft, toInput, type Draft } from './product-draft.ts';
 import VersionFields from './VersionFields.tsx';
@@ -65,12 +65,12 @@ export default function ProductEditor({ id, cloud }: Props) {
     if (state === 'saving') return;
     const input = toInput(draft, department);
     const checked = ProductInput.safeParse(input);
-    const refuse = (fields: Record<string, string>, text: string) => {
-      setProblems(fields);
-      setMessage({ text, bad: true });
-      setState('changed');
-      focusFirstProblem(form.current);
-    };
+    const refuse = (fields: Record<string, string>, text: string) =>
+      showProblems(form.current, () => {
+        setProblems(fields);
+        setMessage({ text, bad: true });
+        setState('changed');
+      });
     if (!checked.success) return refuse(fieldProblems(checked.error), t('error.fields'));
 
     setState('saving');

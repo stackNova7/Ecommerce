@@ -1,4 +1,5 @@
 import { useId, type ComponentProps, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 
 type Shared = { label: string; error?: string | undefined; hint?: string | undefined };
 
@@ -66,7 +67,11 @@ export function SelectField({
   );
 }
 
-/** After a save that was refused, takes the person to the first field that needs another look. */
-export function focusFirstProblem(form: HTMLElement | null) {
-  requestAnimationFrame(() => form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+/**
+ * Shows what a refused save complained about and takes the person to the first field that needs
+ * another look. The screen has to be drawn first, because only then is that field marked.
+ */
+export function showProblems(form: HTMLElement | null, update: () => void) {
+  flushSync(update);
+  form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
 }
