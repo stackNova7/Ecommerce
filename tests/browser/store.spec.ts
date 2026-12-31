@@ -220,6 +220,21 @@ test('a sold-out product can be asked for, and any product saved', async ({ page
   await expect(page.getByText('Products you save appear here.')).toBeVisible();
 });
 
+test('a version chosen before the page has finished loading stays chosen', async ({ page }) => {
+  let release = () => {};
+  const chosen = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/*.js', async (route) => {
+    await chosen;
+    await route.continue();
+  });
+  await page.goto('/p/steel-bottle-1-litre', { waitUntil: 'commit' });
+  await page.getByRole('radio', { name: 'Moss' }).check();
+  release();
+  await expect(page.getByLabel('Email me when it is back')).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Moss' })).toBeChecked();
+  await expect(page).toHaveURL('/p/steel-bottle-1-litre?v=BTL-1L-MOS');
+});
+
 test('the price history can be read with a mouse, a keyboard or a table', async ({ page }) => {
   await page.goto('/p/steel-bottle-1-litre');
   const past = page.locator('[data-history]:visible');

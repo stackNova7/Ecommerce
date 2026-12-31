@@ -302,15 +302,16 @@ const facts = {
     showPrice();
   }
 
-  for (const input of radios) {
-    input.addEventListener('change', () => {
-      const name = optionNames.find((option) => input.name === `option-${option}`)!;
-      showVersion(pickVersion(versions, current, name, input.value));
-      history.replaceState(null, '', `?v=${encodeURIComponent(current.sku)}`);
-    });
+  function choose(input: HTMLInputElement) {
+    const name = optionNames.find((option) => input.name === `option-${option}`)!;
+    showVersion(pickVersion(versions, current, name, input.value));
+    history.replaceState(null, '', `?v=${encodeURIComponent(current.sku)}`);
   }
-  // A browser can restore an earlier choice when someone comes back to the page.
-  if (radios.some((input) => input.checked !== input.defaultChecked)) showVersion(current);
+  // On a slow connection someone may choose before this script arrives, and a browser can restore an
+  // earlier choice when they come back to the page. What they see chosen is what counts.
+  const chosenEarlier = radios.filter((input) => input.checked && !input.defaultChecked);
+  for (const input of radios) input.addEventListener('change', () => choose(input));
+  for (const input of chosenEarlier) choose(input);
 
   onDelivery((answer) => {
     delivery = answer;
