@@ -106,24 +106,6 @@
 .cart aside form .button {
   margin-top: 29.5px;
 }
-.cart table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.cart th {
-  padding: 9px 16px 9px 0;
-  font-weight: 400;
-  text-align: left;
-}
-.cart td {
-  padding: 9px 0;
-  text-align: right;
-}
-.cart .sum > * {
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-  font-size: 22px;
-}
 .cart summary {
   display: inline-flex;
   align-items: center;

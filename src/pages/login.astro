@@ -15,13 +15,14 @@ if (viewer && !staffAgain) return Astro.redirect(next);
 Astro.response.headers.set('cache-control', 'private, no-store');
 const googleFailed = Astro.url.searchParams.get('google') === 'failed';
 const withGoogle = Boolean(settings.GOOGLE_CLIENT_ID);
+const lead = t(staffAgain ? 'login.staffAgain' : next.startsWith('/orders/') ? 'login.order' : 'login.lead');
 const personKey = settings.TURNSTILE_SITE_KEY || null;
 ---
 
 <Store title={t('login.title')}>
   <div class="wrap page" data-login data-next={next}>
     <h1>{t('login.title')}</h1>
-    <p class="soft lead">{staffAgain ? t('login.staffAgain') : t('login.lead')}</p>
+    <p class="soft lead">{lead}</p>
 
     {withGoogle && (
       <div class="google" data-google>

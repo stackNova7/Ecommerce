@@ -6,16 +6,20 @@ import ProductCard from '../components/ProductCard.astro';
 import { findViewer } from '../auth/viewer.ts';
 import { withDb } from '../db/client.ts';
 import { listAddresses } from '../db/queries/addresses.ts';
+import { listOrders } from '../db/queries/orders.ts';
 import { listSaved } from '../db/queries/saved.ts';
+import { formatRupees } from '../domain/money.ts';
+import { shortDate } from '../domain/price-history.ts';
 import { t } from '../i18n/index.ts';
 import Store from '../layouts/Store.astro';
 import { settings } from '../server.ts';
 
 const viewer = await findViewer(settings, Astro.request.headers);
 if (!viewer) return Astro.redirect('/login?next=/account');
-const { saved, addresses } = await withDb(settings.DB, async (db) => ({
+const { saved, addresses, orders } = await withDb(settings.DB, async (db) => ({
   saved: await listSaved(db, viewer.id),
   addresses: await listAddresses(db, viewer.id),
+  orders: await listOrders(db, { userId: viewer.id, email: viewer.email }),
 }));
 Astro.response.headers.set('cache-control', 'private, no-store');
 ---
@@ -24,11 +28,34 @@ Astro.response.headers.set('cache-control', 'private, no-store');
   <div class="wrap page">
     <h1>{t('account.title')}</h1>
     <p class="soft">{t('account.signedIn', { email: viewer.email })}</p>
-    <p>{t('account.empty')}</p>
     <div class="actions">
       {viewer.role && <Button href="/admin">{t('account.admin')}</Button>}
       <SignOut />
     </div>
+
+    <section aria-labelledby="orders-title">
+      <h2 id="orders-title">{t('account.orders')}</h2>
+      {orders.length ? (
+        <ul class="orders">
+          {orders.map((order) => (
+            <li>
+              <a href={`/orders/${order.number}`}>
+                {order.count === 1
+                  ? order.firstName
+                  : t('account.orderAbout', { first: order.firstName, count: order.count - 1 })}
+              </a>
+              <span class="soft">
+                {order.number}, {shortDate(order.placedAt.getTime())}
+              </span>
+              <span class="soft">{t(`order.status.${order.status}`)}</span>
+              <span class="numbers">{formatRupees(order.totalPaise)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="soft">{t('account.empty')}</p>
+      )}
+    </section>
 
     <section aria-labelledby="addresses-title">
       <h2 id="addresses-title">{t('address.title')}</h2>
@@ -69,6 +96,42 @@ Astro.response.headers.set('cache-control', 'private, no-store');
   }
   .grid {
     margin-top: 28px;
+  }
+  .orders {
+    margin-top: 28px;
+    max-width: 1000px;
+  }
+  .orders li {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1fr) auto;
+    gap: 4px 24px;
+    align-items: center;
+    padding-block: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .orders li:last-child {
+    border-bottom: 1px solid var(--line);
+  }
+  .orders a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    justify-self: start;
+    text-underline-offset: 5px;
+    text-decoration-thickness: 1px;
+  }
+  @media (max-width: 760px) {
+    .orders li {
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding-block: 10px 16px;
+    }
+    .orders a {
+      grid-column: 1 / -1;
+    }
+    .orders .numbers {
+      grid-row: 2;
+      grid-column: 2;
+    }
   }
   .actions {
     display: flex;

@@ -4,7 +4,7 @@
 
 A general store for India: many product types, one seller at launch, prices in rupees, delivery by pincode. It uses free services only.
 
-**Status:** the foundation and the catalogue (stages 1 and 2 of 7) run on a laptop. Stage 3 is under way: the cart, delivery areas, saved addresses and coupons work, checkout does not exist yet. Nothing is online yet.
+**Status:** the foundation and the catalogue (stages 1 and 2 of 7) run on a laptop. Stage 3 is under way: cart, delivery areas, saved addresses, coupons, checkout and online payment work, the last with a stand-in for Razorpay. Cash on delivery and order emails do not exist yet. Nothing is online yet.
 
 | File                                         | What it holds                                                  |
 | -------------------------------------------- | -------------------------------------------------------------- |
@@ -25,6 +25,10 @@ npm run dev     # opens the store at http://localhost:4321
 ```
 
 Emails are not sent on a laptop. Sign-in codes appear at http://localhost:4321/dev/emails.
+
+Payments use a test window that belongs to the store, and no money moves. It can pay, let a payment fail or be closed. An order that is not paid within 15 minutes is closed and its pieces are free again.
+
+To try Razorpay's own test window instead, put your test keys in `.dev.vars` (the names are in `.dev.vars.example`) and start the store again. Razorpay cannot send notifications to a laptop, so there the store asks Razorpay itself. Keep the keys out of the code, chats and GitHub.
 
 To open the admin page, give your email a staff role, then sign in with it:
 

@@ -1,12 +1,9 @@
 import { Hono, type Context } from 'hono';
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { viewerFrom } from '../auth/viewer.ts';
+import { newToken, rememberToken, visitorFrom } from './visitor.ts';
 import { withDb, type Db } from '../db/client.ts';
 import {
   addToCart,
-  guestCartDays,
-  mergeCart,
   readCart,
   setCoupon,
   setPincode,
@@ -27,7 +24,6 @@ import { problem } from './errors.ts';
 import { body, visitorAddress } from './input.ts';
 import type { ApiEnv } from './types.ts';
 
-const cookie = 'zuno.cart';
 /** Many phones share one address in India, so this only stops floods. */
 const newCarts = { max: 300, minutes: 60 };
 /** Stops someone from trying codes until one works. Right codes are not counted. */
@@ -47,48 +43,23 @@ export const cart = new Hono<ApiEnv>();
 
 type Visitor = { db: Db; holder: Holder | null };
 
-/** Finds whose cart this is. The first request after signing in brings the browser's cart along. */
-function forVisitor(c: Context<ApiEnv>, work: (visitor: Visitor) => Promise<Response>) {
-  return withDb(c.env.DB, async (db) => {
-    const token = getCookie(c, cookie);
-    const tokenHash = token && /^[\w-]{43}$/.test(token) ? await hash(token) : null;
-    const viewer = await viewerFrom(db, c.env, c.req.raw.headers);
-    if (!viewer) return work({ db, holder: tokenHash ? { tokenHash } : null });
-    if (tokenHash) await mergeCart(db, viewer.id, tokenHash);
-    if (token) deleteCookie(c, cookie, { path: '/' });
-    return work({ db, holder: { userId: viewer.id } });
-  });
-}
-
-async function hash(token: string): Promise<string> {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-  return Buffer.from(bytes).toString('hex');
-}
-
-function remember(c: Context<ApiEnv>, token: string) {
-  setCookie(c, cookie, token, {
-    path: '/',
-    httpOnly: true,
-    sameSite: 'Lax',
-    secure: c.env.SITE_URL.startsWith('https:'),
-    maxAge: guestCartDays * 86_400,
-  });
-}
+const forVisitor = (c: Context<ApiEnv>, work: (visitor: Visitor) => Promise<Response>) =>
+  withDb(c.env.DB, async (db) => work({ db, holder: (await visitorFrom(c, db)).holder }));
 
 /** Gives the browser a token if it needs one, or null when one address asks for too many. */
 async function holderFor(c: Context<ApiEnv>, { db, holder }: Visitor): Promise<Holder | null> {
   if (holder) {
-    if ('tokenHash' in holder) remember(c, getCookie(c, cookie)!);
+    if ('tokenHash' in holder) rememberToken(c);
     return holder;
   }
   const limit = await useLimit(db, `cart-new:ip:${visitorAddress(c)}`, newCarts.max, newCarts.minutes);
   if (!limit.allowed) return null;
-  const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
-  remember(c, token);
-  return { tokenHash: await hash(token) };
+  return { tokenHash: await newToken(c) };
 }
 
-const personOf = (holder: Holder | null) => (holder && 'userId' in holder ? holder.userId : null);
+const personOf = (holder: Holder | null) => ({
+  userId: holder && 'userId' in holder ? holder.userId : null,
+});
 
 async function answer(c: Context<ApiEnv>, db: Db, holder: Holder | null) {
   const held = holder && (await readCart(db, holder));

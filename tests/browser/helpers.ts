@@ -11,9 +11,9 @@ export const browserDatabase = () => {
 
 /** Signs in the way a customer does, reading the code from the laptop's email page. */
 export async function signIn(page: Page, email: string) {
-  // Every test comes from the same address, and together they ask for more codes than one address may.
+  // Every test comes from the same address, and together they sign in more often than one address may.
   const { client } = await connect(browserDatabase());
-  await client.query(`delete from rate_limits where key like 'login-code:ip:%'`);
+  await client.query(`delete from rate_limits where key like 'login-%:ip:%'`);
   await client.end();
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByRole('button', { name: 'Email me a code' }).click();

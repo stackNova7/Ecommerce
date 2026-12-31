@@ -1,6 +1,9 @@
 import { withDb, type Db } from './db/client.ts';
 import { deleteOldCarts } from './db/queries/cart.ts';
+import { deleteOldOrders } from './db/queries/orders.ts';
+import { runJobs } from './services/job-runner.ts';
 import { logError } from './services/log.ts';
+import { checkUnpaidOrders } from './services/payments.ts';
 import { sendStockAlerts } from './services/stock-alerts.ts';
 import type { Settings } from './settings.ts';
 
@@ -9,13 +12,21 @@ const isNight = (now: Date) => now.getUTCHours() === 21 && now.getUTCMinutes() =
 
 /** Runs every minute. Each run does a few items, to stay inside the free processor time. */
 export async function everyMinute(settings: Settings, now: Date) {
-  const run = async (name: string, job: (db: Db) => Promise<unknown>) => {
-    try {
-      await withDb(settings.DB, job);
-    } catch (error) {
-      logError(`Timed job failed: ${name}`, error); // The other jobs still run.
+  // One connection for everything, because opening it costs more than the work itself.
+  await withDb(settings.DB, async (db) => {
+    const run = async (name: string, job: (db: Db) => Promise<unknown>) => {
+      try {
+        await job(db);
+      } catch (error) {
+        logError(`Timed job failed: ${name}`, error); // The other jobs still run.
+      }
+    };
+    await run('unpaid orders', () => checkUnpaidOrders(db, settings));
+    await run('waiting work', () => runJobs(db, settings));
+    await run('stock alerts', () => sendStockAlerts(db, settings));
+    if (isNight(now)) {
+      await run('old carts', deleteOldCarts);
+      await run('old orders', deleteOldOrders);
     }
-  };
-  await run('stock alerts', (db) => sendStockAlerts(db, settings));
-  if (isNight(now)) await run('old carts', deleteOldCarts);
+  });
 }

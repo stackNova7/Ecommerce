@@ -3,9 +3,9 @@ import { get, post, put, remove, type Answer } from '../../client/api.ts';
 import { AddressInput, mostAddresses, type Address } from '../../domain/address.ts';
 import { findDelivery, type Zone } from '../../domain/delivery.ts';
 import { fieldProblems } from '../../domain/fields.ts';
-import { stateNames, statesOf } from '../../domain/states.ts';
 import { t } from '../../i18n/index.ts';
-import { SelectField, showProblems, TextField } from '../ui/fields.tsx';
+import { showProblems } from '../ui/fields.tsx';
+import { AddressFields, AddressText, draftOf } from './AddressFields.tsx';
 import './addresses.css';
 
 type List = { addresses: Address[] };
@@ -80,22 +80,11 @@ export default function Addresses({ first }: { first: Address[] }) {
               ) : (
                 <>
                   <address>
-                    <strong>{address.name}</strong>
-                    {address.isDefault && addresses.length > 1 && (
-                      <span className="soft small">{t('address.default')}</span>
-                    )}
-                    <br />
-                    {address.line1}
-                    <br />
-                    {address.line2 && (
-                      <>
-                        {address.line2}
-                        <br />
-                      </>
-                    )}
-                    {address.city}, {address.state} {address.pincode}
-                    <br />
-                    {address.phone}
+                    <AddressText address={address}>
+                      {address.isDefault && addresses.length > 1 && (
+                        <span className="soft small">{t('address.default')}</span>
+                      )}
+                    </AddressText>
                   </address>
                   {zones && findDelivery(address.pincode, zones).status !== 'served' && (
                     <p className="problem small">{t('pincode.notServed', { pincode: address.pincode })}</p>
@@ -151,13 +140,7 @@ type FormProps = { address: Address | null; saved: (list: List) => void; cancel:
 
 function AddressForm({ address, saved, cancel }: FormProps) {
   const [draft, setDraft] = useState({
-    name: address?.name ?? '',
-    phone: address?.phone ?? '',
-    pincode: address?.pincode ?? '',
-    line1: address?.line1 ?? '',
-    line2: address?.line2 ?? '',
-    city: address?.city ?? '',
-    state: (address?.state ?? '') as string,
+    ...draftOf(address),
     isDefault: address?.isDefault ?? false,
   });
   const [problems, setProblems] = useState<Record<string, string>>({});
@@ -170,11 +153,6 @@ function AddressForm({ address, saved, cancel }: FormProps) {
     setDraft((now) => ({ ...now, ...part }));
     // A field stops complaining as soon as it is being put right.
     setProblems((now) => Object.fromEntries(Object.entries(now).filter(([name]) => !(name in part))));
-  }
-
-  function editPincode(pincode: string) {
-    const states = pincode.trim().length >= 3 ? statesOf(pincode.trim()) : [];
-    edit({ pincode, ...(states.length === 1 ? { state: states[0]! } : {}) });
   }
 
   async function save() {
@@ -195,11 +173,6 @@ function AddressForm({ address, saved, cancel }: FormProps) {
     return saved(answer.data);
   }
 
-  const text = (name: 'name' | 'phone' | 'pincode' | 'line1' | 'line2' | 'city') => ({
-    label: t(name === 'pincode' ? 'address.pincode' : `address.${name}`),
-    value: draft[name],
-    error: problems[name],
-  });
   return (
     <form
       ref={form}
@@ -210,51 +183,7 @@ function AddressForm({ address, saved, cancel }: FormProps) {
         void save();
       }}
     >
-      <TextField
-        {...text('name')}
-        autoComplete="name"
-        onChange={(event) => edit({ name: event.target.value })}
-      />
-      <TextField
-        {...text('phone')}
-        type="tel"
-        autoComplete="tel"
-        hint={t('address.phoneHint')}
-        onChange={(event) => edit({ phone: event.target.value })}
-      />
-      <TextField
-        {...text('pincode')}
-        inputMode="numeric"
-        autoComplete="postal-code"
-        maxLength={7}
-        onChange={(event) => editPincode(event.target.value)}
-      />
-      <SelectField
-        label={t('address.state')}
-        value={draft.state}
-        error={problems['state']}
-        autoComplete="address-level1"
-        options={[
-          ['', t('address.chooseState')],
-          ...stateNames.map((name): [string, string] => [name, name]),
-        ]}
-        onChange={(event) => edit({ state: event.target.value })}
-      />
-      <TextField
-        {...text('line1')}
-        autoComplete="address-line1"
-        onChange={(event) => edit({ line1: event.target.value })}
-      />
-      <TextField
-        {...text('line2')}
-        autoComplete="address-line2"
-        onChange={(event) => edit({ line2: event.target.value })}
-      />
-      <TextField
-        {...text('city')}
-        autoComplete="address-level2"
-        onChange={(event) => edit({ city: event.target.value })}
-      />
+      <AddressFields draft={draft} problems={problems} edit={edit} />
       {!address?.isDefault && (
         <label className="tick">
           <input

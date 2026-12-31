@@ -18,6 +18,8 @@ const env = {
   SITE_URL: `http://localhost:${port}`,
   AUTH_SECRET: 'used-only-by-browser-tests-0123456789',
   WHATSAPP_NUMBER: '910000000000',
+  // Always the stand-in for Razorpay, also when the owner's test keys are on this computer.
+  RAZORPAY_KEY_ID: '',
 };
 const astro = 'node_modules/astro/bin/astro.mjs';
 const built = spawnSync(process.execPath, [astro, 'build', '--mode', 'laptop'], { env, stdio: 'inherit' });

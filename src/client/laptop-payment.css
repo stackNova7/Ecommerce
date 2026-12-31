@@ -1,0 +1,18 @@
+.laptop-payment {
+  width: min(100% - 32px, 420px);
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+}
+.laptop-payment[open] {
+  display: grid;
+  gap: 14px;
+}
+.laptop-payment::backdrop {
+  background: rgb(0 0 0 / 0.7);
+}
+.laptop-payment h2 {
+  font-size: 28px;
+}

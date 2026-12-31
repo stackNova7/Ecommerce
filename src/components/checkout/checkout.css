@@ -1,0 +1,162 @@
+.checkout h2,
+.order .columns h2 {
+  font-size: 28px;
+}
+.checkout.columns,
+.order .columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 400px);
+  gap: 48px clamp(32px, 6vw, 110px);
+  align-items: start;
+}
+.checkout.empty {
+  display: grid;
+  justify-items: start;
+  gap: 24px;
+}
+.checkout .parts {
+  display: grid;
+  gap: 48px;
+  max-width: 560px;
+}
+.checkout section {
+  display: grid;
+  gap: 18px;
+}
+.checkout .fields {
+  display: grid;
+  gap: 16px;
+}
+.checkout a,
+.order .buttons a,
+.order .bought a {
+  text-underline-offset: 5px;
+  text-decoration-thickness: 1px;
+}
+.checkout a:not(.button),
+.order .buttons a,
+.order .bought a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  justify-self: start;
+}
+
+.checkout .choices label {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 16px;
+  min-height: 44px;
+  padding-block: 16px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.checkout .choices label:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.checkout .choices input {
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--action);
+}
+.checkout .choices strong,
+.order address strong {
+  font-weight: 560;
+}
+
+.checkout aside,
+.order aside {
+  display: grid;
+  gap: 16px;
+}
+.checkout aside {
+  position: sticky;
+  top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.checkout aside[aria-busy='true'] .totals {
+  opacity: 0.5;
+}
+.checkout aside li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 7px;
+}
+.checkout aside li .small {
+  display: block;
+}
+.order address {
+  font-style: normal;
+  overflow-wrap: anywhere;
+}
+
+.order {
+  display: grid;
+  justify-items: start;
+  gap: 20px;
+}
+.order .news {
+  display: grid;
+  gap: 12px;
+  max-width: 62ch;
+}
+.order .news h2 {
+  font-size: clamp(26px, 2.6vw, 36px);
+  line-height: 1.12;
+}
+.order .news h2:focus {
+  outline: none;
+}
+.order .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+}
+.order .columns {
+  width: 100%;
+  margin-top: 36px;
+}
+.order .bought {
+  margin-top: 18px;
+}
+.order .bought li {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) auto;
+  gap: 20px;
+  padding-block: 20px;
+  border-top: 1px solid var(--line);
+}
+.order .bought li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.order .bought img,
+.order .no-picture {
+  width: 88px;
+  height: 110px;
+  object-fit: cover;
+  background: var(--raised);
+}
+@media (max-width: 960px) {
+  .checkout.columns,
+  .order .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .checkout aside {
+    position: static;
+  }
+}
+@media (max-width: 560px) {
+  .order .bought li {
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: 4px 16px;
+  }
+  .order .bought img,
+  .order .no-picture {
+    grid-row: 1 / span 2;
+  }
+}

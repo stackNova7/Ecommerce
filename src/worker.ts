@@ -19,6 +19,16 @@ app.use(async (c, next) => {
   if (c.env.APP_ENV !== 'live') c.header('x-robots-tag', 'noindex, nofollow');
 });
 
+/** A laptop has no clock for the timed jobs, so requests start them there, once a minute at most. */
+let lastRun = 0;
+app.use(async (c, next) => {
+  if (c.env.APP_ENV === 'local' && Date.now() - lastRun > 60_000) {
+    lastRun = Date.now();
+    c.executionCtx.waitUntil(everyMinute(c.env, new Date(lastRun)));
+  }
+  return next();
+});
+
 app.use(keepPages);
 app.route('/api', api);
 

@@ -1,0 +1,468 @@
+import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm';
+import { workOutCart, type Cart } from '../../domain/cart.ts';
+import { splitDiscount } from '../../domain/coupon.ts';
+import { formatRupees } from '../../domain/money.ts';
+import type { Options } from '../../domain/options.ts';
+import {
+  canMove,
+  firstCheckMinutes,
+  guestOrderHours,
+  holdMinutes,
+  leastPaymentPaise,
+  type OrderReason,
+  type OrderStatus,
+  type RefundReason,
+} from '../../domain/order.ts';
+import { t } from '../../i18n/index.ts';
+import type { Db } from '../client.ts';
+import { carts, couponUses, orderEvents, orderItems, orders, payments, refunds } from '../schema.ts';
+import type { OrderAddress } from '../schema.ts';
+import { heldBy, placedBy, readCart, type Holder } from './cart.ts';
+import { readCartCoupon } from './coupons.ts';
+import { listZones } from './delivery.ts';
+import { addJob, tellOwners } from './jobs.ts';
+
+export type Order = typeof orders.$inferSelect;
+type OrderKey = Pick<Order, 'id' | 'number' | 'status' | 'userId' | 'tokenHash' | 'createdAt'>;
+
+/* Moving an order from one status to the next */
+
+const record = (tx: Db, orderId: string, status: OrderStatus, reason: OrderReason) =>
+  tx.insert(orderEvents).values({ orderId, status, reason });
+
+/** The order must be locked. Every move goes through here, so each one is allowed and written down. */
+async function move(tx: Db, order: OrderKey, to: OrderStatus, reason: OrderReason) {
+  if (!canMove(order.status, to)) throw new Error(`An order cannot go from ${order.status} to ${to}`);
+  await tx.update(orders).set({ status: to }).where(eq(orders.id, order.id));
+  await record(tx, order.id, to, reason);
+}
+
+/** Gives the pieces and the coupon back. The order must be locked and unpaid. */
+async function expire(tx: Db, order: OrderKey, reason: OrderReason) {
+  await move(tx, order, 'expired', reason);
+  await lockStock(tx, sql`select variant_id from order_items where order_id = ${order.id}`);
+  await tx.execute(sql`
+    update stock s set reserved = s.reserved - i.quantity, updated_at = now()
+    from order_items i where i.order_id = ${order.id} and i.variant_id = s.variant_id`);
+  await tx.delete(couponUses).where(eq(couponUses.orderId, order.id));
+}
+
+export async function expireOrder(db: Db, id: string, reason: OrderReason): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for('update');
+    if (order?.status !== 'awaiting_payment') return false;
+    await expire(tx, order, reason);
+    return true;
+  });
+}
+
+/** Always in the same order, so two shoppers who want the same things never wait for each other. */
+const lockStock = (tx: Db, variantIds: SQL) =>
+  tx.execute(sql`select from stock where variant_id in (${variantIds}) order by variant_id for update`);
+
+const reserve = (tx: Db, orderId: string) =>
+  tx.execute(sql`
+    update stock s set reserved = s.reserved + i.quantity, updated_at = now()
+    from order_items i where i.order_id = ${orderId} and i.variant_id = s.variant_id`);
+
+/** What was bought leaves the cart. Anything else in it stays. */
+async function emptyCart(tx: Db, holder: Holder | null, orderId: string) {
+  if (!holder) return;
+  await tx.execute(sql`
+    delete from cart_items using carts where carts.id = cart_items.cart_id and ${heldBy(holder)}
+    and variant_id in (select variant_id from order_items where order_id = ${orderId})`);
+  await tx.update(carts).set({ couponId: null }).where(heldBy(holder));
+}
+
+const holderOf = ({ userId, tokenHash }: Pick<Order, 'userId' | 'tokenHash'>): Holder | null =>
+  userId ? { userId } : tokenHash ? { tokenHash } : null;
+/** The cart is always locked before an order, so placing and paying at the same moment cannot block. */
+const lockCart = (tx: Db, holder: Holder) =>
+  tx.select({ id: carts.id, couponId: carts.couponId }).from(carts).where(heldBy(holder)).for('update');
+
+/* Placing an order */
+
+export type Placing = {
+  key: string;
+  email: string;
+  address: OrderAddress;
+  /** What the shopper saw on the button. The order is only placed when it still costs that. */
+  totalPaise: number;
+};
+export type PlaceResult =
+  | { kind: 'placed'; order: Order }
+  | { kind: 'changed'; cart: Cart }
+  | { kind: 'empty' | 'not_served' | 'too_small' | 'expired' };
+
+/** Keeps the pieces for the shopper and writes the order, in one step. Works out every price again. */
+export async function placeOrder(
+  db: Db,
+  holder: Holder,
+  input: Placing,
+  now = Date.now(),
+): Promise<PlaceResult> {
+  return db.transaction(async (tx) => {
+    const [held] = await lockCart(tx, holder);
+    if (!held) return { kind: 'empty' };
+
+    // A second press waits for the first above, and then finds its order here.
+    const [same] = await tx.select().from(orders).where(eq(orders.requestKey, input.key));
+    if (same) {
+      const mine = JSON.stringify(holderOf(same)) === JSON.stringify(holder);
+      return mine && same.status !== 'expired' ? { kind: 'placed', order: same } : { kind: 'expired' };
+    }
+
+    // One unpaid order at a time: someone who goes back and changes the cart must not wait for
+    // pieces that they are holding themselves.
+    const unpaid = await tx
+      .select()
+      .from(orders)
+      .where(and(placedBy(holder), eq(orders.status, 'awaiting_payment')))
+      .orderBy(orders.id)
+      .for('update');
+    if (held.couponId) {
+      await tx.execute(sql`select from coupons where id = ${held.couponId} for no key update`);
+    }
+    await lockStock(
+      tx,
+      sql`select variant_id from cart_items where cart_id = ${held.id}
+        union select variant_id from order_items where order_id = any(${sql.param(unpaid.map(({ id }) => id))}::uuid[])`,
+    );
+    for (const order of unpaid) await expire(tx, order, 'replaced');
+
+    const { items } = (await readCart(tx, holder))!;
+    if (!items.length) return { kind: 'empty' };
+    const { email, address } = input;
+    const person = { userId: 'userId' in holder ? holder.userId : null, email };
+    const coupon = held.couponId ? await readCartCoupon(tx, held.couponId, person) : null;
+    const cart = workOutCart(items, address.pincode, await listZones(tx), coupon, now);
+    if (cart.delivery.status !== 'served') return { kind: 'not_served' };
+    if (!cart.lines.length || cart.totalPaise !== input.totalPaise) return { kind: 'changed', cart };
+    if (cart.totalPaise > 0 && cart.totalPaise < leastPaymentPaise) return { kind: 'too_small' };
+
+    const discountPaise = cart.coupon?.discountPaise ?? 0;
+    const isFree = cart.totalPaise === 0;
+    const minutes = (count: number) => new Date(now + count * 60_000);
+    const [order] = await tx
+      .insert(orders)
+      .values({
+        ...holder,
+        requestKey: input.key,
+        email,
+        address,
+        status: isFree ? 'confirmed' : 'awaiting_payment',
+        itemsPaise: cart.itemsPaise,
+        discountPaise,
+        deliveryPaise: cart.delivery.chargePaise,
+        totalPaise: cart.totalPaise,
+        couponCode: discountPaise ? cart.coupon!.code : null,
+        daysMin: cart.delivery.daysMin,
+        daysMax: cart.delivery.daysMax,
+        payBy: minutes(holdMinutes),
+        checkAt: minutes(firstCheckMinutes),
+      })
+      .returning();
+    const shares = splitDiscount(
+      cart.lines.map((line) => line.pricePaise * line.quantity),
+      discountPaise,
+    );
+    const lines = cart.lines.map((line, position) => ({ ...line, discount: shares[position]!, position }));
+    await tx.execute(sql`
+      insert into order_items (order_id, variant_id, name, options, price_paise, quantity, discount_paise,
+        hsn_code, gst_rate_percent, position)
+      select ${order!.id}, v.id, line.name, line.options, line."pricePaise", line.quantity, line.discount,
+        p.hsn_code, p.gst_rate_percent, line.position
+      from jsonb_to_recordset(${JSON.stringify(lines)}::jsonb) as line(sku text, name text, options jsonb,
+        "pricePaise" int, quantity int, discount int, position int)
+      join variants v on v.sku = line.sku join products p on p.id = v.product_id`);
+    await reserve(tx, order!.id);
+    if (discountPaise) {
+      await tx
+        .insert(couponUses)
+        .values({ orderId: order!.id, couponId: held.couponId!, userId: person.userId, email });
+    }
+    await record(tx, order!.id, order!.status, isFree ? 'nothing_to_pay' : 'placed');
+    if (isFree) await emptyCart(tx, holder, order!.id);
+    return { kind: 'placed', order: order! };
+  });
+}
+
+/** Two requests may both have asked Razorpay. The first answer counts, and both get that one. */
+export async function setRazorpayOrder(db: Db, id: string, razorpayOrderId: string): Promise<Order> {
+  await db.execute(sql`
+    update orders set razorpay_order_id = ${razorpayOrderId} where id = ${id} and razorpay_order_id is null`);
+  const [order] = await db.select().from(orders).where(eq(orders.id, id));
+  return order!;
+}
+
+/* Paying */
+
+/** What Razorpay says about one try to pay. */
+export type Payment = {
+  id: string;
+  orderId: string;
+  amountPaise: number;
+  currency: string;
+  status: 'paid' | 'failed';
+  method: string | null;
+  error: string | null;
+};
+export type Settled = 'unknown' | 'known' | 'failed' | 'confirmed' | 'held' | 'refund';
+
+/**
+ * The only way an order gets paid, whether the news comes from the browser, a notification or our
+ * own question. The first one to arrive counts and the others change nothing.
+ */
+export async function settlePayment(db: Db, payment: Payment): Promise<Settled> {
+  return db.transaction(async (tx) => {
+    const mine = eq(orders.razorpayOrderId, payment.orderId);
+    const [found] = await tx.select().from(orders).where(mine);
+    if (!found) return 'unknown';
+    const holder = holderOf(found);
+    if (holder) await lockCart(tx, holder);
+    const [order] = await tx.select().from(orders).where(mine).for('update');
+
+    const { id: razorpayId, amountPaise, status, method, error } = payment;
+    const [first] = await tx
+      .insert(payments)
+      .values({ orderId: order!.id, razorpayId, amountPaise, status, method, error })
+      .onConflictDoUpdate({
+        target: payments.razorpayId,
+        set: { status, method, error, amountPaise, updatedAt: sql`now()` },
+        setWhere: sql`${payments.status} = 'failed'`,
+      })
+      .returning({ id: payments.id });
+    if (!first) return 'known';
+    if (status === 'failed') return 'failed';
+
+    const isRight = payment.currency === 'INR' && amountPaise === order!.totalPaise;
+    if (order!.status === 'awaiting_payment') {
+      if (!isRight) {
+        await move(tx, order!, 'held', 'wrong_amount');
+        const values = {
+          number: order!.number,
+          paid: formatRupees(amountPaise),
+          total: formatRupees(order!.totalPaise),
+        };
+        const key = `held:${order!.id}`;
+        await tellOwners(tx, key, t('owner.heldSubject', values), t('owner.heldText', values));
+        return 'held';
+      }
+      await move(tx, order!, 'confirmed', 'paid');
+      await emptyCart(tx, holder, order!.id);
+      return 'confirmed';
+    }
+
+    let reason: RefundReason = 'paid_twice';
+    if (order!.status === 'expired') {
+      const again = await hasOrderedAgain(tx, order!);
+      if (isRight && !again && (await reserveAgain(tx, order!.id))) {
+        await move(tx, order!, 'confirmed', 'paid_late');
+        // The shopper paid the lower price, so the coupon counts as used, even beyond its limit.
+        await tx.execute(sql`
+          insert into coupon_uses (order_id, coupon_id, user_id, email)
+          select o.id, c.id, o.user_id, o.email from orders o join coupons c on c.code = o.coupon_code
+          where o.id = ${order!.id}`);
+        await emptyCart(tx, holder, order!.id);
+        return 'confirmed';
+      }
+      reason = again ? 'ordered_again' : 'sold_out';
+    }
+    const [refund] = await tx
+      .insert(refunds)
+      .values({ orderId: order!.id, paymentId: first.id, amountPaise, reason })
+      .returning({ id: refunds.id });
+    await addJob(tx, `refund:${refund!.id}`, { type: 'refund', content: { refundId: refund!.id } });
+    return 'refund';
+  });
+}
+
+/** Someone who has bought again since does not want both, so the late payment goes back. */
+async function hasOrderedAgain(tx: Db, order: Order): Promise<boolean> {
+  const holder = holderOf(order);
+  if (!holder) return false;
+  const [later] = await tx
+    .select({ id: orders.id })
+    .from(orders)
+    .where(
+      and(
+        placedBy(holder),
+        sql`${orders.createdAt} > ${order.createdAt}`,
+        sql`${orders.status} not in ('awaiting_payment', 'expired')`,
+      ),
+    )
+    .limit(1);
+  return Boolean(later);
+}
+
+async function reserveAgain(tx: Db, orderId: string): Promise<boolean> {
+  await lockStock(tx, sql`select variant_id from order_items where order_id = ${orderId}`);
+  const { rows } = await tx.execute<{ enough: boolean }>(sql`
+    select coalesce(bool_and(coalesce(s.on_hand - s.reserved, 0) >= i.quantity), false) as enough
+    from order_items i left join stock s on s.variant_id = i.variant_id where i.order_id = ${orderId}`);
+  if (!rows[0]!.enough) return false;
+  await reserve(tx, orderId);
+  return true;
+}
+
+/* Unpaid orders */
+
+/** Orders to ask Razorpay about: 5 minutes after they were placed, and again before they expire. */
+export async function dueOrders(db: Db, most: number): Promise<Order[]> {
+  return db
+    .select()
+    .from(orders)
+    .where(and(eq(orders.status, 'awaiting_payment'), sql`${orders.checkAt} <= now()`))
+    .orderBy(orders.checkAt)
+    .limit(most);
+}
+
+export const setCheck = (db: Db, id: string, checkAt: Date) =>
+  db.update(orders).set({ checkAt }).where(eq(orders.id, id));
+
+/** Nobody paid for these, so there is no reason to keep someone's name and address. */
+export async function deleteOldOrders(db: Db): Promise<number> {
+  const deleted = await db.execute(sql`
+    with old as (
+      select id from orders where status = 'expired' and updated_at < now() - interval '90 days'
+      and not exists (select from payments p where p.order_id = orders.id and p.status = 'paid')
+    ), tries as (delete from payments using old where payments.order_id = old.id)
+    delete from orders using old where orders.id = old.id`);
+  await db.execute(sql`delete from payment_events where created_at < now() - interval '90 days'`);
+  return deleted.rowCount ?? 0;
+}
+
+/* Refunds */
+
+export async function readRefund(db: Db, id: string) {
+  const [row] = await db
+    .select({
+      id: refunds.id,
+      status: refunds.status,
+      amountPaise: refunds.amountPaise,
+      reason: refunds.reason,
+      razorpayPaymentId: payments.razorpayId,
+      number: orders.number,
+      email: orders.email,
+    })
+    .from(refunds)
+    .innerJoin(payments, eq(payments.id, refunds.paymentId))
+    .innerJoin(orders, eq(orders.id, refunds.orderId))
+    .where(eq(refunds.id, id));
+  return row ?? null;
+}
+
+export async function markRefundSent(
+  db: Db,
+  refund: NonNullable<Awaited<ReturnType<typeof readRefund>>>,
+  razorpayId: string,
+) {
+  await db.transaction(async (tx) => {
+    const sent = await tx
+      .update(refunds)
+      .set({ status: 'sent', razorpayId, sentAt: sql`now()` })
+      .where(and(eq(refunds.id, refund.id), eq(refunds.status, 'waiting')));
+    if (!sent.rowCount) return;
+    const values = { number: refund.number, amount: formatRupees(refund.amountPaise) };
+    await addJob(tx, `refund-sent:${refund.id}`, {
+      type: 'email',
+      content: {
+        to: refund.email,
+        subject: t('refund.subject', values),
+        text: t('refund.text', { ...values, reason: t(`refund.${refund.reason}`) }),
+      },
+    });
+  });
+}
+
+/* Reading */
+
+/** Who is asking. A guest is known by the token in the browser. */
+export type Visitor = { userId: string; email: string } | { tokenHash: string };
+
+/**
+ * Whose orders someone may open: their own, those placed with the email they have signed in with,
+ * and for one day those placed in this browser. Knowing the number alone opens nothing.
+ */
+const openTo = (visitor: Visitor): SQL =>
+  'userId' in visitor
+    ? or(eq(orders.userId, visitor.userId), eq(orders.email, visitor.email.toLowerCase()))!
+    : and(
+        eq(orders.tokenHash, visitor.tokenHash),
+        sql`${orders.createdAt} > now() - make_interval(hours => ${guestOrderHours})`,
+      )!;
+
+export async function findOrder(db: Db, visitor: Visitor, number: string): Promise<Order | null> {
+  const [order] = await db
+    .select()
+    .from(orders)
+    .where(and(eq(orders.number, number), openTo(visitor)));
+  return order ?? null;
+}
+
+export type OrderLine = {
+  sku: string;
+  slug: string;
+  name: string;
+  options: Options;
+  picture: { source: string; alt: string } | null;
+  pricePaise: number;
+  quantity: number;
+};
+export type OrderRefund = {
+  amountPaise: number;
+  reason: RefundReason;
+  /** In milliseconds. Empty while it is still being sent. */
+  sentAt: number | null;
+};
+
+export async function readOrderDetails(
+  db: Db,
+  id: string,
+): Promise<{ lines: OrderLine[]; refund: OrderRefund | null }> {
+  const { rows } = await db.execute<OrderLine>(sql`
+    select v.sku, p.slug, i.name, i.options, i.price_paise as "pricePaise", i.quantity::int,
+      (select json_build_object('source', m.source, 'alt', m.alt_en) from images m
+        where m.product_id = p.id
+        order by (m.variant_id = v.id) is true desc, m.variant_id is null desc, m.position limit 1) as picture
+    from ${orderItems} i join variants v on v.id = i.variant_id join products p on p.id = v.product_id
+    where i.order_id = ${id} order by i.position`);
+  const [refund] = await db
+    .select({ amountPaise: refunds.amountPaise, reason: refunds.reason, sentAt: refunds.sentAt })
+    .from(refunds)
+    .where(eq(refunds.orderId, id))
+    .orderBy(desc(refunds.createdAt))
+    .limit(1);
+  return { lines: rows, refund: refund ? { ...refund, sentAt: refund.sentAt?.getTime() ?? null } : null };
+}
+
+export type OrderSummary = {
+  number: string;
+  status: OrderStatus;
+  totalPaise: number;
+  placedAt: Date;
+  firstName: string;
+  count: number;
+};
+
+/** Newest first. Orders that were never paid are left out, unless money is on its way back. */
+export async function listOrders(db: Db, visitor: Visitor, most = 50): Promise<OrderSummary[]> {
+  return db
+    .select({
+      number: orders.number,
+      status: orders.status,
+      totalPaise: orders.totalPaise,
+      placedAt: orders.createdAt,
+      firstName: sql<string>`(select name from order_items i where i.order_id = orders.id order by position limit 1)`,
+      count: sql<number>`(select sum(quantity)::int from order_items i where i.order_id = orders.id)`,
+    })
+    .from(orders)
+    .where(
+      and(
+        openTo(visitor),
+        sql`(${orders.status} <> 'expired' or exists (select from refunds r where r.order_id = orders.id))`,
+      ),
+    )
+    .orderBy(desc(orders.createdAt))
+    .limit(most);
+}

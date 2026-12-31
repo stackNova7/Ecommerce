@@ -1,0 +1,52 @@
+import { eq, sql } from 'drizzle-orm';
+import type { Db } from '../client.ts';
+import { jobs } from '../schema.ts';
+
+export type EmailJob = { to: string; subject: string; text: string };
+export type Job =
+  | { type: 'email'; content: EmailJob }
+  | { type: 'refund'; content: { refundId: string } }
+  | { type: 'payment_event'; content: { eventId: string } };
+export type TakenJob = Job & { id: string; key: string; attempts: number };
+
+/** Minutes to wait after each try that fails. After the last one the job stays for the owner. */
+const waits = [1, 2, 5, 15, 60, 180, 360, 720];
+export const mostTries = waits.length;
+
+/** Part of the change that calls for it: both are saved, or neither. */
+export async function addJob(tx: Db, key: string, job: Job) {
+  await tx
+    .insert(jobs)
+    .values({ key, ...job })
+    .onConflictDoNothing({ target: jobs.key });
+}
+
+/** One email to each owner. */
+export async function tellOwners(tx: Db, key: string, subject: string, text: string) {
+  const { rows } = await tx.execute<{ email: string }>(sql`
+    select u.email from staff_roles s join users u on u.id = s.user_id where s.role = 'owner'`);
+  for (const { email } of rows) {
+    await addJob(tx, `${key}:${email}`, { type: 'email', content: { to: email, subject, text } });
+  }
+}
+
+/** Takes work that is due. If this run dies half way, the job simply comes up again later. */
+export async function takeJobs(db: Db, most: number, key?: string): Promise<TakenJob[]> {
+  const { rows } = await db.execute<TakenJob>(sql`
+    update jobs set attempts = attempts + 1,
+      run_at = now() + make_interval(mins => (${sql.param(waits)}::int[])[attempts + 1])
+    where id in (
+      select id from jobs
+      where run_at <= now() and attempts < ${mostTries} and (${key ?? null}::text is null or key = ${key ?? null})
+      order by run_at limit ${most} for update skip locked)
+    returning id, key, type, content, attempts::int`);
+  return rows;
+}
+
+export const finishJob = (db: Db, id: string) => db.delete(jobs).where(eq(jobs.id, id));
+
+export const failJob = (db: Db, id: string, lastError: string) =>
+  db
+    .update(jobs)
+    .set({ lastError: lastError.slice(0, 300) })
+    .where(eq(jobs.id, id));

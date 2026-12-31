@@ -7,12 +7,19 @@ import { adminCoupons } from './admin-coupons.ts';
 import { adminDelivery } from './admin-delivery.ts';
 import { admin, laptopPhotos } from './admin.ts';
 import { cart } from './cart.ts';
+import { checkout } from './checkout.ts';
 import { problem } from './errors.ts';
+import { laptopRazorpay } from './laptop-razorpay.ts';
 import { login } from './login.ts';
+import { razorpayNotifications } from './razorpay.ts';
 import { shopper } from './shopper.ts';
 import type { ApiEnv } from './types.ts';
 
 export const api = new Hono<ApiEnv>();
+
+// These come from Razorpay's servers and not from our pages, so they are taken before the check below.
+api.route('/razorpay', razorpayNotifications);
+api.route('/laptop-razorpay', laptopRazorpay);
 
 api.use(async (c, next) => {
   // Changes are accepted only from our own pages, so another site cannot act for a signed-in user.
@@ -35,6 +42,7 @@ api.get('/delivery/zones', async (c) => {
 });
 
 api.route('/', shopper);
+api.route('/', checkout);
 api.route('/cart', cart);
 api.route('/login', login);
 // Google sends people back here. The login library checks the answer and signs them in.

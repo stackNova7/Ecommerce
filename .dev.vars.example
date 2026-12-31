@@ -1,6 +1,12 @@
 # Copy to .dev.vars, or run "npm run setup" to make one.
 AUTH_SECRET=
 
+# Razorpay's test keys, if you want its real window on your laptop. Without them the store uses its
+# own test window. RAZORPAY_KEY_ID starts with rzp_test_.
+# RAZORPAY_KEY_ID=
+# RAZORPAY_KEY_SECRET=
+# RAZORPAY_WEBHOOK_SECRET=
+
 # Test and live sites only. Leave out on a laptop.
 # BREVO_API_KEY=
 # EMAIL_FROM=

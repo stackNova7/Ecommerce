@@ -15,6 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { orderReasons, orderStatuses, refundReasons } from '../domain/order.ts';
 
 // Money is always a whole number of paise.
 
@@ -388,11 +389,13 @@ export const coupons = pgTable(
   ],
 );
 
-/** One row for each order that used a coupon. The orders table comes with checkout. */
+/** One row for each order that used a coupon. It goes when the order expires unpaid. */
 export const couponUses = pgTable(
   'coupon_uses',
   {
-    orderId: uuid('order_id').primaryKey(),
+    orderId: uuid('order_id')
+      .primaryKey()
+      .references(() => orders.id, { onDelete: 'cascade' }),
     couponId: uuid('coupon_id')
       .notNull()
       .references(() => coupons.id),
@@ -444,7 +447,190 @@ export const cartItems = pgTable(
   ],
 );
 
+/* Orders and payments */
+
+/** What an order says about where it goes. Kept as it was, whatever happens to the saved address. */
+export type OrderAddress = {
+  name: string;
+  phone: string;
+  line1: string;
+  line2: string | null;
+  city: string;
+  state: string;
+  pincode: string;
+};
+
+export const orders = pgTable(
+  'orders',
+  {
+    id: id(),
+    seq: integer('seq').notNull().generatedAlwaysAsIdentity(),
+    /**
+     * What people read out on the phone. Every seq gives another number, because 61803399 shares no
+     * factor with 100000000, and the number does not show how many orders the store has had.
+     */
+    number: text('number')
+      .notNull()
+      .unique()
+      .generatedAlwaysAs(sql`'ZN' || lpad(((seq::bigint * 61803399 + 14142135) % 100000000)::text, 8, '0')`),
+    /** Made by the browser for one press of the button, so pressing twice gives one order. */
+    requestKey: text('request_key').notNull().unique(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** For a guest: the hash of the token in the browser that placed it. */
+    tokenHash: text('token_hash'),
+    /** In small letters. */
+    email: text('email').notNull(),
+    address: jsonb('address').$type<OrderAddress>().notNull(),
+    status: text('status', { enum: orderStatuses }).notNull(),
+    itemsPaise: integer('items_paise').notNull(),
+    discountPaise: integer('discount_paise').notNull(),
+    deliveryPaise: integer('delivery_paise').notNull(),
+    totalPaise: integer('total_paise').notNull(),
+    couponCode: text('coupon_code'),
+    daysMin: smallint('days_min').notNull(),
+    daysMax: smallint('days_max').notNull(),
+    razorpayOrderId: text('razorpay_order_id').unique(),
+    /** Until then the pieces are kept for this shopper. */
+    payBy: time('pay_by').notNull(),
+    /** When to ask Razorpay next, while it is unpaid. */
+    checkAt: time('check_at').notNull(),
+    ...stamps,
+  },
+  (t) => [
+    index('orders_user').on(t.userId),
+    index('orders_token').on(t.tokenHash),
+    index('orders_email').on(t.email),
+    index('orders_unpaid')
+      .on(t.checkAt)
+      .where(sql`${t.status} = 'awaiting_payment'`),
+    check(
+      'orders_total',
+      sql`${t.totalPaise} = ${t.itemsPaise} - ${t.discountPaise} + ${t.deliveryPaise} and ${t.totalPaise} >= 0`,
+    ),
+  ],
+);
+
+/** Names and prices as they were. Pieces stay reserved in stock until the order leaves or expires. */
+export const orderItems = pgTable(
+  'order_items',
+  {
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variants.id),
+    name: text('name').notNull(),
+    options: jsonb('options').$type<Record<string, string>>().notNull(),
+    pricePaise: integer('price_paise').notNull(),
+    quantity: smallint('quantity').notNull(),
+    /** Its share of the coupon, for the whole line. A return gives back the rest. */
+    discountPaise: integer('discount_paise').notNull(),
+    hsnCode: text('hsn_code'),
+    gstRatePercent: smallint('gst_rate_percent'),
+    position: smallint('position').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orderId, t.variantId] }),
+    index('order_items_variant').on(t.variantId),
+    check('order_items_quantity', sql`${t.quantity} > 0`),
+    check('order_items_discount', sql`${t.discountPaise} between 0 and ${t.pricePaise} * ${t.quantity}::int`),
+  ],
+);
+
+/** Everything that happened to an order, written in the same step as the change itself. */
+export const orderEvents = pgTable(
+  'order_events',
+  {
+    id: id(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    /** The new status. */
+    status: text('status', { enum: orderStatuses }).notNull(),
+    reason: text('reason', { enum: orderReasons }).notNull(),
+    /** Empty when the store did it by itself. */
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('order_events_order').on(t.orderId, t.createdAt)],
+);
+
+/** One row for each try to pay that Razorpay told us about. */
+export const payments = pgTable(
+  'payments',
+  {
+    id: id(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id),
+    razorpayId: text('razorpay_id').notNull().unique(),
+    amountPaise: integer('amount_paise').notNull(),
+    /** A failed try can still succeed later. A paid one never goes back. */
+    status: text('status', { enum: ['failed', 'paid'] }).notNull(),
+    method: text('method'),
+    error: text('error'),
+    ...stamps,
+  },
+  (t) => [index('payments_order').on(t.orderId)],
+);
+
+/** Notifications from Razorpay. The unique id stops one that arrives twice. */
+export const paymentEvents = pgTable('payment_events', {
+  /** Razorpay's own id for the event. */
+  id: text('id').primaryKey(),
+  type: text('type').notNull(),
+  /** Only what the store needs. Card, phone and email details are left out. */
+  content: jsonb('content').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  processedAt: time('processed_at'),
+});
+
+export const refunds = pgTable(
+  'refunds',
+  {
+    id: id(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id),
+    /** One for each payment for now. Refunds of single items come with returns. */
+    paymentId: uuid('payment_id')
+      .notNull()
+      .unique()
+      .references(() => payments.id),
+    amountPaise: integer('amount_paise').notNull(),
+    reason: text('reason', { enum: refundReasons }).notNull(),
+    status: text('status', { enum: ['waiting', 'sent'] })
+      .notNull()
+      .default('waiting'),
+    razorpayId: text('razorpay_id').unique(),
+    sentAt: time('sent_at'),
+    ...stamps,
+  },
+  (t) => [index('refunds_order').on(t.orderId), check('refunds_amount', sql`${t.amountPaise} > 0`)],
+);
+
 /* Running the store */
+
+/**
+ * Work that must not be lost, saved in the same step as the change that caused it. Finished work
+ * is deleted. After the last try it stays here with its error, for the owner to see.
+ */
+export const jobs = pgTable(
+  'jobs',
+  {
+    id: id(),
+    type: text('type').notNull(),
+    content: jsonb('content').notNull(),
+    /** The same work is never added twice while it waits. */
+    key: text('key').notNull().unique(),
+    runAt: time('run_at').notNull().defaultNow(),
+    attempts: smallint('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('jobs_run_at').on(t.runAt)],
+);
 
 export const rateLimits = pgTable('rate_limits', {
   key: text('key').primaryKey(),
@@ -474,5 +660,15 @@ export const devPhotos = pgTable('dev_photos', {
   id: id(),
   type: text('type').notNull(),
   content: bytes('content').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+});
+
+/** Laptop only: what the stand-in for Razorpay remembers. Online the real one is used. */
+export const devRazorpay = pgTable('dev_razorpay', {
+  /** Looks like Razorpay's own: order_…, pay_… or rfnd_…. */
+  id: text('id').primaryKey(),
+  /** The order of a payment, or the payment of a refund. */
+  parent: text('parent'),
+  content: jsonb('content').$type<Record<string, unknown>>().notNull(),
   createdAt: time('created_at').notNull().defaultNow(),
 });

@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import { bindings, defineConfig, triggers } from 'cf/config';
 
 /** Which copy of the store this is. An unknown mode counts as live, so test tools stay off. */
@@ -11,6 +13,9 @@ const laptopDatabase = process.env.APP_DATABASE_URL ?? 'postgres://zuno_app:zuno
 
 export default defineConfig(({ mode }) => {
   const copy = copies[mode ?? ''] ?? 'live';
+  // On a laptop the key stands in the private file, beside the secrets that belong to it.
+  const privateFile = copy === 'local' && existsSync('.dev.vars') ? readFileSync('.dev.vars', 'utf8') : '';
+  const razorpayKey = process.env.RAZORPAY_KEY_ID ?? parseEnv(privateFile)['RAZORPAY_KEY_ID'] ?? '';
   return {
     worker: {
       name: copy === 'live' ? 'zuno' : 'zuno-test',
@@ -27,6 +32,7 @@ export default defineConfig(({ mode }) => {
         CLOUDINARY_CLOUD: bindings.text(process.env.CLOUDINARY_CLOUD ?? ''),
         CLOUDINARY_KEY: bindings.text(process.env.CLOUDINARY_KEY ?? ''),
         GOOGLE_CLIENT_ID: bindings.text(process.env.GOOGLE_CLIENT_ID ?? ''),
+        RAZORPAY_KEY_ID: bindings.text(razorpayKey),
         RELEASE: bindings.versionMetadata(),
         // Remembers reads for 60 seconds. Catalogue pages only.
         DB_CACHED: bindings.hyperdrive({
@@ -39,6 +45,10 @@ export default defineConfig(({ mode }) => {
           dev: { connectionString: laptopDatabase },
         }),
         AUTH_SECRET: bindings.secret(),
+        // Without these a laptop uses the store's own stand-in for Razorpay.
+        ...(razorpayKey
+          ? { RAZORPAY_KEY_SECRET: bindings.secret(), RAZORPAY_WEBHOOK_SECRET: bindings.secret() }
+          : {}),
         // The laptop copy never sends email and has no visitor check, so it needs no keys.
         ...(copy === 'local'
           ? {}

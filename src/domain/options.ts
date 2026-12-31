@@ -35,6 +35,12 @@ export function pickVersion<T extends Version>(
   return fitting.sort((a, b) => agrees(b) - agrees(a))[0] ?? current;
 }
 
+/** "Steel bottle, Blue" */
+export function nameWithOptions({ name, options }: { name: string; options: Options }): string {
+  const chosen = optionText(options);
+  return chosen ? `${name}, ${chosen}` : name;
+}
+
 /** "Blue, Large" */
 export const optionText = (options: Options) =>
   optionNames

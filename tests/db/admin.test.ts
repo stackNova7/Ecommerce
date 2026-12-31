@@ -5,7 +5,7 @@ import { makeStaff } from '../../scripts/people.ts';
 import { addSamples } from '../../scripts/samples.ts';
 import type { ImportAnswer } from '../../src/db/queries/import.ts';
 import type { EditorDepartment, EditorProduct } from '../../src/db/queries/products.ts';
-import { errorOf, open, ownerUrl, read, send, signIn } from './helpers.ts';
+import { errorOf, open, ownerUrl, read, send, signIn, testDatabase } from './helpers.ts';
 
 let owner: Client;
 let cookie: string;
@@ -30,7 +30,7 @@ afterAll(async () => {
 });
 
 async function freshShop() {
-  const url = await recreateDatabase('zuno_test');
+  const url = await recreateDatabase(testDatabase);
   await prepareDatabase(url);
   const { client, db } = await connect(url);
   await addSamples(db);

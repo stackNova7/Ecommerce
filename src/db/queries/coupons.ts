@@ -6,7 +6,11 @@ import { coupons, couponUses, users } from '../schema.ts';
 
 export type StoredCoupon = Coupon & { id: string };
 
-async function read(db: Db, where: SQL | undefined, userId: string | null): Promise<StoredCoupon[]> {
+/** Whose uses to count. A guest is known by email only, and only from checkout on. */
+export type Person = { userId: string | null; email?: string };
+
+async function read(db: Db, where: SQL | undefined, person: Person | null): Promise<StoredCoupon[]> {
+  const { userId = null, email = null } = person ?? {};
   const rows = await db
     .select({
       id: coupons.id,
@@ -22,10 +26,12 @@ async function read(db: Db, where: SQL | undefined, userId: string | null): Prom
       isActive: coupons.isActive,
       uses: sql<number>`(select count(*)::int from ${couponUses} u where u.coupon_id = coupons.id)`,
       // Someone who once ordered as a guest with the same email counts as the same person.
-      usesByPerson: userId
-        ? sql<number>`(select count(*)::int from ${couponUses} u where u.coupon_id = coupons.id and
-            (u.user_id = ${userId} or u.email = (select email from ${users} where id = ${userId})))`
-        : sql<null>`null`,
+      usesByPerson:
+        userId || email
+          ? sql<number>`(select count(*)::int from ${couponUses} u where u.coupon_id = coupons.id and
+            (u.user_id = ${userId}::uuid or u.email = ${email}::text
+              or u.email = (select email from ${users} where id = ${userId}::uuid)))`
+          : sql<null>`null`,
     })
     .from(coupons)
     .where(where)
@@ -39,11 +45,11 @@ async function read(db: Db, where: SQL | undefined, userId: string | null): Prom
 
 export const listCoupons = (db: Db) => read(db, undefined, null);
 
-export const findCoupon = async (db: Db, code: string, userId: string | null) =>
-  (await read(db, eq(coupons.code, code), userId))[0] ?? null;
+export const findCoupon = async (db: Db, code: string, person: Person) =>
+  (await read(db, eq(coupons.code, code), person))[0] ?? null;
 
-export const readCartCoupon = async (db: Db, id: string, userId: string | null) =>
-  (await read(db, eq(coupons.id, id), userId))[0] ?? null;
+export const readCartCoupon = async (db: Db, id: string, person: Person) =>
+  (await read(db, eq(coupons.id, id), person))[0] ?? null;
 
 const fields = ({ firstDay, lastDay, ...input }: CouponInput) => ({
   ...input,

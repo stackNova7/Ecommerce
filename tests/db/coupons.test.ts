@@ -13,16 +13,14 @@ beforeAll(async () => {
   owner = await open(ownerUrl);
 });
 beforeEach(async () => {
-  await owner.query(
-    'truncate rate_limits, dev_emails, verifications, users, carts, coupons, coupon_uses cascade',
-  );
+  await owner.query('truncate rate_limits, dev_emails, verifications, users, carts, coupons, orders cascade');
   const { client, db } = await connect(ownerUrl);
   await makeStaff(db, 'coupons@example.com', 'owner');
   await client.end();
   cookie = await signIn(owner, 'coupons@example.com');
 });
 afterAll(async () => {
-  await owner.query('truncate carts, coupons, coupon_uses cascade');
+  await owner.query('truncate carts, coupons, orders cascade');
   await owner.end();
 });
 
@@ -58,7 +56,11 @@ const reasonOf = async (response: Response) =>
   ((await response.json()) as { error: { fields: Record<string, string> } }).error.fields['code'];
 const useUp = (coupon: string, email: string, userId: string | null = null) =>
   owner.query(
-    'insert into coupon_uses (order_id, coupon_id, user_id, email) values (gen_random_uuid(), $1, $2, $3)',
+    `with placed as (
+       insert into orders (request_key, user_id, email, address, status, items_paise, discount_paise,
+         delivery_paise, total_paise, days_min, days_max, pay_by, check_at)
+       values (gen_random_uuid(), $2, $3, '{}', 'confirmed', 0, 0, 0, 0, 1, 2, now(), now()) returning id)
+     insert into coupon_uses (order_id, coupon_id, user_id, email) select id, $1, $2, $3 from placed`,
     [coupon, userId, email],
   );
 

@@ -135,7 +135,6 @@ Money is a whole number of paise. Times are stored in UTC and shown in Indian ti
 | price_history | variant, price, from, until |
 | stock | variant, on hand, reserved. The database refuses reserved above on hand, or below zero |
 | stock_movements | variant, change, reason, order, who |
-| stock_reservations | order, variant, quantity, expires, status |
 | stock_alerts | variant, email, sent |
 
 ### People and buying
@@ -149,19 +148,19 @@ Money is a whole number of paise. Times are stored in UTC and shown in Indian ti
 | wishlist_items | user, product |
 | carts, cart_items | user or browser token (stored hashed), pincode, coupon; variant, quantity |
 | coupons, coupon_uses | code, type, value, minimum, cap, dates, limits; order, user |
-| orders | number, customer, email, phone, status, payment method, item total, discount, delivery, cash fee, total, address copy, request key (unique) |
-| order_items | name, options, price, discount share, tax rate and HSN copy, quantity, returned quantity |
-| order_events | order, what happened, who, when |
+| orders | number, customer or browser token, email, status, item total, discount, delivery, total, address copy, request key (unique), Razorpay order id (unique), pay by, next check. Payment method and cash fee come with cash on delivery |
+| order_items | order, variant, name, options, price, discount share, tax rate and HSN copy, quantity. An unpaid or unsent order's pieces are the ones that count as reserved in stock |
+| order_events | order, new status, why, who, when |
 
 ### Money, delivery and running the store
 
 | Table | Main fields |
 |---|---|
-| payments | order, Razorpay order id and payment id (both unique), amount, status, method, error |
+| payments | order, Razorpay payment id (unique), amount, status, method, error |
 | payment_events | Razorpay event id (unique), type, content, processed |
 | refunds | order, return, amount, method, status, due date, Razorpay refund id, bank reference |
 | invoices, credit_notes | number, order, type, full copy of what was printed |
-| counters | next order and invoice number for each financial year |
+| counters | next invoice number for each financial year. Order numbers need none: they are mixed up on purpose, so they do not show how many orders there are |
 | delivery_zones, delivery_prefixes | charge, days, cash allowed; pincode beginning → zone |
 | shipments | order, courier, tracking number, status, dates |
 | packing_photos | order, kind (open, sealed), Cloudinary id |
@@ -169,6 +168,7 @@ Money is a whole number of paise. Times are stored in UTC and shown in Indian ti
 | reviews | product, order item, rating, text, status |
 | complaints | number, order, text, acknowledge by, resolve by |
 | jobs | type, content, run at, attempts, last error, unique key |
+| dev_razorpay | Laptop only: what the stand-in for Razorpay remembers |
 | audit_log | who, what, before, after |
 | settings | name, value |
 
@@ -217,6 +217,12 @@ Only listed moves are allowed. Every move writes an order_events row in the same
 6. Razorpay also notifies the server directly. The server checks the signature on the untouched message, saves it, answers within 5 seconds and then processes it.
 7. Whichever arrives first confirms the order. The second changes nothing.
 
+The browser's result and a notification only say that there is news about a payment. One function (`settlePayment` in `src/db/queries/orders.ts`) decides what it means, and nothing else can confirm an order.
+
+One shopper has one unpaid order at a time. Placing another closes the first and frees its pieces. If the first is paid after all, the store confirms it or sends the money back, as for any late payment.
+
+**On a laptop** the store talks to its own stand-in for Razorpay (`src/api/laptop-razorpay.ts`), with the same addresses, fields and signatures. It answers only in the laptop copy and only while no Razorpay keys are set. Test keys work only on the laptop and the test site, live keys only on the live site. With the wrong kind, checkout stays closed.
+
 ### When things go wrong
 
 | Problem | What the store does |
@@ -225,8 +231,11 @@ Only listed moves are allowed. Every move writes an order_events row in the same
 | Notification is late or lost | A job asks Razorpay about every unpaid order after 5 minutes and again before it expires |
 | Same notification arrives twice | The unique event id stops it. The order status check also stops it, because a manual resend carries a new id |
 | Notifications arrive in the wrong order | A paid order can never go back to unpaid |
-| Two people buy the last piece | The database lets one reserve it. The other sees "just sold out" before paying |
+| Two people buy the last piece | The database lets one reserve it. The other sees that the stock changed before paying |
 | Payment arrives after the 15-minute hold | Stock is reserved again if available, otherwise a full refund starts automatically |
+| An order is paid twice | The second payment is refunded automatically |
+| Razorpay does not answer when an order is due to close | The pieces are kept for up to 15 minutes more, then the order closes |
+| Razorpay's window goes away without telling the page | The page notices and opens the order, where it can be paid |
 | Paid amount does not match | The order is held and the owner is alerted |
 | Refund fails at Razorpay | It returns to the owner's queue with its due date unchanged |
 | Razorpay switches off notifications after 24 hours of failures | The 5-minute job still confirms orders, and the owner gets an email |
@@ -238,14 +247,13 @@ Only listed moves are allowed. Every move writes an order_events row in the same
 
 ## 7. Timed jobs
 
-Work that must not be lost, such as an email or a refund, is saved in the jobs table together with the order change that caused it. A failed job retries with longer gaps. After 8 failures it appears in admin.
+Work that must not be lost, such as an email or a refund, is saved in the jobs table together with the order change that caused it. A failed job retries with longer gaps. After 8 failures the owner gets an email. From stage 4 it also appears in admin.
 
 | When | Job |
 |---|---|
-| Every minute | Release expired stock, run waiting jobs |
-| Every 5 minutes | Ask Razorpay about unpaid orders |
+| Every minute | Ask Razorpay about each unpaid order 5 minutes after it was placed, then every 5 minutes, then when its time is up; free the pieces of unpaid ones; run waiting jobs |
 | Every hour | Cash-order reminders, refunds near their due date, complaints near their deadline |
-| Every night | Close old carts, delete expired codes and UPI IDs, low-stock email, compare the day's payments with Razorpay |
+| Every night | Close old carts, delete unpaid orders after 90 days, delete expired codes and UPI IDs, low-stock email, compare the day's payments with Razorpay |
 
 The free plan allows 5 timers per account. This uses 2, and the code decides what is due.
 
@@ -304,11 +312,13 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 - [x] Cart for guests and users, merged at login
 - [x] Delivery zones by pincode with an admin screen, home-state limit, saved addresses
 - [x] Coupons
-- [ ] Checkout, Razorpay test payments, notifications, unpaid-order check
+- [x] Checkout, Razorpay test payments, notifications, unpaid-order check
 - [ ] Cash on delivery with an email link to confirm or switch to UPI
 - [ ] Order confirmation email and invoice page
 
 **Done when:** every row in "When things go wrong" has a passing test, except refund failure, which belongs to stage 4.
+
+**Still to try with the real service:** a payment, a failure, a notification and a refund in Razorpay's test mode, once the owner's account exists. Until now only its window has been opened and its refusal of a made-up key read.
 
 ### Stage 4: Orders
 
@@ -410,7 +420,13 @@ Admin shows daily use, so a limit is seen before it is reached.
 
 **Before stage 2:** Cloudinary account, Google Cloud project for Google login, 5 to 10 real products with photos if available.
 
-**Before stage 3:** Razorpay account in test mode. In its dashboard, turn on automatic capture and add the test site's notification address.
+**Before real test payments (stage 3 works without them):** a free Razorpay account in test mode.
+
+1. In its dashboard, make test keys. They start with `rzp_test_`.
+2. For the test site, add a webhook with the address `https://<test site>/api/razorpay/notifications`, a secret of your own, and the events `payment.captured`, `payment.failed` and `order.paid`.
+3. Give the store `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`: in Cloudflare for the test site, in `.dev.vars` on a laptop. Never in the code, in a chat or on GitHub.
+
+The store asks for automatic capture with every order, so that dashboard setting does not matter.
 
 **Before stage 6:** domain, legal name and address, grievance officer, PAN and bank details for Razorpay, GST decision, National Consumer Helpline registration.
 

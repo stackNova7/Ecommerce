@@ -6,19 +6,16 @@ import type { Cart, CartLine } from '../../domain/cart.ts';
 import { couponText } from '../../domain/coupon.ts';
 import { cleanPincode } from '../../domain/delivery.ts';
 import { formatRupees } from '../../domain/money.ts';
-import { optionText } from '../../domain/options.ts';
+import { nameWithOptions as nameOf, optionText } from '../../domain/options.ts';
 import { t } from '../../i18n/index.ts';
 import { TextField } from '../ui/fields.tsx';
+import { CartTotals } from './Totals.tsx';
 import './cart.css';
-
-const nameOf = ({ name, options }: CartLine) => {
-  const chosen = optionText(options);
-  return chosen ? `${name}, ${chosen}` : name;
-};
 
 type Note = { text: string; bad?: boolean; undo?: CartLine };
 
-export default function CartScreen() {
+/** `canPay` is false until the owner has set up payments. */
+export default function CartScreen({ canPay }: { canPay: boolean }) {
   const [cart, setCart] = useState<Cart | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [busy, setBusy] = useState(false);
@@ -145,6 +142,7 @@ export default function CartScreen() {
           </div>
           <Summary
             cart={cart}
+            canPay={canPay}
             choosePincode={(pincode) =>
               change(() => put('/api/cart/pincode', { pincode })).then((answer) => {
                 if (answer.ok) rememberPincode(pincode);
@@ -240,13 +238,14 @@ function Line({ line, setQuantity, takeOut }: LineProps) {
 
 type SummaryProps = {
   cart: Cart;
+  canPay: boolean;
   choosePincode: (pincode: string) => Promise<unknown>;
   /** Answers with what is wrong, or null when the coupon is in the cart. */
   applyCoupon: (code: string) => Promise<string | null>;
   dropCoupon: () => Promise<unknown>;
 };
 
-function Summary({ cart, choosePincode, applyCoupon, dropCoupon }: SummaryProps) {
+function Summary({ cart, canPay, choosePincode, applyCoupon, dropCoupon }: SummaryProps) {
   const { delivery, pincode, coupon } = cart;
   const couponArea = useRef<HTMLDivElement>(null);
   const code = coupon?.code;
@@ -308,37 +307,7 @@ function Summary({ cart, choosePincode, applyCoupon, dropCoupon }: SummaryProps)
           {t('pincode.notServed', { pincode: pincode! })}
         </p>
       )}
-      <table className="numbers">
-        <caption className="only-readers">{t('cart.summary')}</caption>
-        <tbody>
-          <tr>
-            <th scope="row">{cart.count === 1 ? t('cart.one') : t('cart.items', { count: cart.count })}</th>
-            <td>{formatRupees(cart.itemsPaise)}</td>
-          </tr>
-          {coupon && !coupon.problem && (
-            <tr>
-              <th scope="row">{t('coupon.row', { code: coupon.code })}</th>
-              <td>−{formatRupees(coupon.discountPaise)}</td>
-            </tr>
-          )}
-          <tr>
-            <th scope="row">
-              {delivery.status === 'unknown'
-                ? t('product.deliveryFrom')
-                : t('product.delivery', { pincode: pincode! })}
-            </th>
-            <td>
-              {delivery.status === 'not_served'
-                ? t('product.notDelivered')
-                : formatRupees(delivery.status === 'served' ? delivery.chargePaise : delivery.fromPaise)}
-            </td>
-          </tr>
-          <tr className="sum">
-            <th scope="row">{t(delivery.status === 'unknown' ? 'product.payFrom' : 'product.pay')}</th>
-            <td>{formatRupees(cart.totalPaise)}</td>
-          </tr>
-        </tbody>
-      </table>
+      <CartTotals cart={cart} />
       <div ref={couponArea}>
         <p role="status">{coupon?.problem && couponText(coupon.problem, coupon.code)}</p>
         {coupon ? (
@@ -353,7 +322,16 @@ function Summary({ cart, choosePincode, applyCoupon, dropCoupon }: SummaryProps)
         <p>{t('product.arrives', { min: delivery.daysMin, max: delivery.daysMax })}</p>
       )}
       <p className="soft small">{t('cart.once')}</p>
-      <p className="soft small">{t('cart.noCheckout')}</p>
+      {!canPay ? (
+        <p className="soft small">{t('error.checkoutClosed')}</p>
+      ) : (
+        cart.count > 0 &&
+        delivery.status !== 'not_served' && (
+          <a className="button" href="/checkout">
+            {t('cart.checkout')}
+          </a>
+        )
+      )}
     </aside>
   );
 }

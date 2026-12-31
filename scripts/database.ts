@@ -29,7 +29,7 @@ export async function prepareDatabase(url = adminUrl) {
 /** Makes an empty database next to the normal one, for tests. Laptop only. */
 export async function recreateDatabase(name: string) {
   if (!isLaptop(adminUrl)) throw new Error('Test databases are only made on this computer.');
-  if (!/^zuno_[a-z]+$/.test(name)) throw new Error(`Not a test database name: ${name}`);
+  if (!/^zuno_[a-z]+(_\d)?$/.test(name)) throw new Error(`Not a test database name: ${name}`);
   const { client } = await connect();
   try {
     await client.query(`drop database if exists ${name} with (force)`);

@@ -1,13 +1,17 @@
 import { Hono } from 'hono';
 import { Client } from 'pg';
+import { vi } from 'vitest';
 import { adminUrl } from '../../scripts/database.ts';
 import { api } from '../../src/api/index.ts';
 import type { ApiEnv } from '../../src/api/types.ts';
 import type { Settings } from '../../src/settings.ts';
 
+/** Each worker has its own, so two test files can run at the same time. */
+export const testDatabase = `zuno_test_${process.env['VITEST_POOL_ID']}`;
+
 const urlFor = (user?: string) => {
   const url = new URL(adminUrl);
-  url.pathname = '/zuno_test';
+  url.pathname = `/${testDatabase}`;
   if (user) url.username = url.password = user;
   return url.toString();
 };
@@ -44,6 +48,19 @@ async function request(path: string, options: RequestInit, env: Partial<Settings
   );
   await Promise.all(later);
   return response;
+}
+
+/**
+ * Lets the store reach the laptop's stand-in for Razorpay, and the stand-in reach the store, with
+ * no server running. `answer` can stand in the way to act out a fault.
+ */
+export function connectRazorpay(answer?: (path: string, options: RequestInit) => Response | null) {
+  vi.stubGlobal('fetch', async (address: string | URL, options: RequestInit = {}) => {
+    const { origin, pathname } = new URL(address);
+    if (origin !== site) throw new Error(`Tests must not call ${origin}`);
+    const path = pathname.replace(/^\/api/, '');
+    return answer?.(path, options) ?? request(path, options, {});
+  });
 }
 
 type Extra = {

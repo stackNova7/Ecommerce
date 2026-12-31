@@ -1,15 +1,25 @@
 import { eq, sql, type SQL } from 'drizzle-orm';
 import { mostItems, mostOf, type CartItem } from '../../domain/cart.ts';
 import type { Db } from '../client.ts';
-import { carts } from '../schema.ts';
+import { carts, orders } from '../schema.ts';
 
 /** Whose cart it is: a signed-in person, or the browser that holds a token. */
 export type Holder = { userId: string } | { tokenHash: string };
 
-const heldBy = (holder: Holder): SQL =>
+export const heldBy = (holder: Holder): SQL =>
   'userId' in holder ? eq(carts.userId, holder.userId) : eq(carts.tokenHash, holder.tokenHash);
 
-const available = sql`greatest(0, coalesce(s.on_hand - s.reserved, 0))`;
+/** Whose order it is, in the same way. */
+export const placedBy = (holder: Holder): SQL =>
+  'userId' in holder ? eq(orders.userId, holder.userId) : eq(orders.tokenHash, holder.tokenHash);
+
+/**
+ * Pieces this shopper could buy. What their own unpaid order keeps counts too, because a new order
+ * takes its place. Otherwise going back to the cart would show less than there is for them.
+ */
+const availableTo = (holder: Holder) => sql`greatest(0, coalesce(s.on_hand - s.reserved, 0) + coalesce((
+  select sum(kept.quantity) from order_items kept join orders on orders.id = kept.order_id
+  where kept.variant_id = v.id and orders.status = 'awaiting_payment' and ${placedBy(holder)}), 0))::int`;
 
 export async function readCart(
   db: Db,
@@ -27,7 +37,7 @@ export async function readCart(
             where i.product_id = p.id
             order by (i.variant_id = v.id) is true desc, i.variant_id is null desc, i.position limit 1),
           'pricePaise', v.price_paise, 'addedPaise', item.price_paise, 'wanted', item.quantity,
-          'available', ${available}, 'onSale', v.is_active and p.status = 'live'
+          'available', ${availableTo(holder)}, 'onSale', v.is_active and p.status = 'live'
         ) order by item.created_at, v.sku), '[]')
         from cart_items item
         join variants v on v.id = item.variant_id
@@ -59,9 +69,9 @@ export type CartChange =
   /** More than one cart may hold, or more than there is. */
   | { kind: 'too_many'; max: number };
 
-async function findVersion(db: Db, sku: string) {
+async function findVersion(db: Db, holder: Holder, sku: string) {
   const { rows } = await db.execute<{ id: string; price: number; available: number }>(sql`
-    select v.id, v.price_paise as price, ${available}::int as available
+    select v.id, v.price_paise as price, ${availableTo(holder)} as available
     from variants v
     join products p on p.id = v.product_id
     left join stock s on s.variant_id = v.id
@@ -74,7 +84,7 @@ export async function addToCart(
   holder: Holder,
   { sku, quantity, pincode }: { sku: string; quantity: number; pincode: string | null },
 ): Promise<CartChange> {
-  const version = await findVersion(db, sku);
+  const version = await findVersion(db, holder, sku);
   if (!version) return { kind: 'missing' };
   const max = mostOf(version.available);
   if (max === 0) return { kind: 'sold_out' };
@@ -111,7 +121,7 @@ export async function setQuantity(
       and variant_id = (select id from variants where sku = ${sku})`);
     return { kind: 'done' };
   }
-  const version = await findVersion(db, sku);
+  const version = await findVersion(db, holder, sku);
   if (!version) return { kind: 'missing' };
   const max = mostOf(version.available);
   if (max === 0) return { kind: 'sold_out' };
