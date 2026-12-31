@@ -1,34 +1,44 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Options } from '../../domain/options.ts';
 import { toSlug, type DepartmentInput, type ProductInput } from '../../domain/product-input.ts';
 import { isDuplicate } from '../../services/log.ts';
 import type { Db } from '../client.ts';
 import { categories, categoryAttributes, images, products, sellers } from '../schema.ts';
 
+type VersionFields = {
+  sku: string;
+  options: Options;
+  swatch: string | null;
+  pricePaise: number;
+  mrpPaise: number | null;
+  weightGrams: number | null;
+  onHand: number;
+  reserved: number;
+};
+type PictureFields = { source: string; alt: string; sku: string | null };
+
 /** Everything the product editor shows. */
-export async function readProduct(db: Db, id: string) {
-  const [product] = await db.select().from(products).where(eq(products.id, id));
-  if (!product) return null;
-  const versions = await db.execute<{
-    sku: string;
-    options: Options;
-    swatch: string | null;
-    pricePaise: number;
-    mrpPaise: number | null;
-    weightGrams: number | null;
-    onHand: number;
-    reserved: number;
-  }>(sql`
-    select v.sku, v.options, v.swatch, v.price_paise as "pricePaise", v.mrp_paise as "mrpPaise",
-      v.weight_grams as "weightGrams", coalesce(s.on_hand, 0) as "onHand", coalesce(s.reserved, 0) as reserved
-    from variants v left join stock s on s.variant_id = v.id
-    where v.product_id = ${id} and v.is_active order by v.position`);
-  const pictures = await db.execute<{ source: string; alt: string; sku: string | null }>(sql`
-    select i.source, i.alt_en as alt, v.sku
-    from images i left join variants v on v.id = i.variant_id and v.is_active
-    where i.product_id = ${id} order by i.position`);
-  return {
-    id,
+export async function readProducts(db: Db, ids: string[]) {
+  if (!ids.length) return [];
+  const rows = await db
+    .select({
+      product: products,
+      versions: sql<VersionFields[]>`(
+        select coalesce(json_agg(json_build_object('sku', v.sku, 'options', v.options, 'swatch', v.swatch,
+          'pricePaise', v.price_paise, 'mrpPaise', v.mrp_paise, 'weightGrams', v.weight_grams,
+          'onHand', coalesce(s.on_hand, 0), 'reserved', coalesce(s.reserved, 0)) order by v.position), '[]')
+        from variants v left join stock s on s.variant_id = v.id
+        where v.product_id = products.id and v.is_active)`,
+      pictures: sql<PictureFields[]>`(
+        select coalesce(json_agg(json_build_object('source', i.source, 'alt', i.alt_en, 'sku', v.sku)
+          order by i.position), '[]')
+        from images i left join variants v on v.id = i.variant_id and v.is_active
+        where i.product_id = products.id)`,
+    })
+    .from(products)
+    .where(inArray(products.id, ids));
+  return rows.map(({ product, versions, pictures }) => ({
+    id: product.id,
     slug: product.slug,
     name: product.nameEn,
     nameHi: product.nameHi,
@@ -40,12 +50,12 @@ export async function readProduct(db: Db, id: string) {
     isReturnable: product.isReturnable,
     status: product.status,
     attributes: product.attributes ?? {},
-    versions: versions.rows,
-    pictures: pictures.rows,
+    versions,
+    pictures,
     changedAt: product.updatedAt.toISOString(),
-  };
+  }));
 }
-export type EditorProduct = NonNullable<Awaited<ReturnType<typeof readProduct>>>;
+export type EditorProduct = Awaited<ReturnType<typeof readProducts>>[number];
 
 export type SaveResult =
   | { kind: 'saved'; id: string; slug: string }
@@ -55,7 +65,7 @@ export type SaveResult =
   | { kind: 'below_reserved'; skus: string[] };
 
 /** Undoes everything done so far in a transaction and reports why. */
-class Refused extends Error {
+export class Refused extends Error {
   constructor(readonly result: SaveResult) {
     super(result.kind);
   }

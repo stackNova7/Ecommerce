@@ -1,0 +1,66 @@
+.import {
+  gap: 28px;
+}
+.import .lead {
+  display: grid;
+  gap: 12px;
+  max-width: 40em;
+}
+.import .choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+}
+.import .progress:empty {
+  display: none;
+}
+.import .result {
+  display: grid;
+  gap: 22px;
+  padding-top: 32px;
+  border-top: 1px solid var(--line);
+}
+.import h2 {
+  font-size: clamp(24px, 2.4vw, 32px);
+  overflow-wrap: anywhere;
+}
+.import h2:focus {
+  outline: none;
+}
+.import .counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 180px));
+  gap: 16px;
+}
+.import .counts div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+}
+.import .counts dd {
+  font-size: clamp(34px, 4vw, 48px);
+  line-height: 1.15;
+}
+.import table {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+}
+.import caption {
+  padding-bottom: 10px;
+  font-size: 19px;
+  text-align: left;
+}
+.import th,
+.import td {
+  padding: 12px 20px 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+}
+.import thead th {
+  color: var(--ink-soft);
+  font-size: 15px;
+}

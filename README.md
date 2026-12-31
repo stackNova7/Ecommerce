@@ -4,7 +4,7 @@
 
 A general store for India: many product types, one seller at launch, prices in rupees, delivery by pincode. It uses free services only.
 
-**Status:** the foundation (stage 1 of 7) runs on a laptop. The catalogue (stage 2) is being built. Nothing is online yet.
+**Status:** the foundation and the catalogue (stages 1 and 2 of 7) run on a laptop. Cart and checkout (stage 3) are next. Nothing is online yet.
 
 | File                                         | What it holds                                                  |
 | -------------------------------------------- | -------------------------------------------------------------- |
@@ -31,6 +31,8 @@ To open the admin page, give your email a staff role, then sign in with it:
 ```sh
 npm run staff -- you@example.com owner
 ```
+
+The owner can then add products with photos, set up departments and upload a spreadsheet at http://localhost:4321/admin. On a laptop, photos are kept in the database.
 
 ## Commands
 

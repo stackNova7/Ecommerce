@@ -69,7 +69,7 @@ Browser
 - Admin, checkout and account send a small page. The browser then loads the data from the API. The server checks who is asking both times.
 - Cloudflare's "Workers Cache" is not used, because switching it on makes image and script requests count towards the 100,000 a day.
 
-Measured on the owner's laptop on 31 December 2026 with `scripts/processor-time.ts`: about 7 ms for a kept page and 20 to 33 ms for a page built afresh, both including about 4 ms for receiving and answering. Opening a database connection is the largest part. Cloudflare allows a page to run over now and then, but not all the time, and its processors differ from the laptop's. The test site decides whether more is needed. Kept pages work only on an own domain, not on the free `workers.dev` address, so the test site shows the slower case.
+Measured on the owner's laptop on 31 December 2026 with `scripts/processor-time.ts`: 6 to 11 ms for a kept page and 16 to 35 ms for a page built afresh. The figures vary between runs, up to 25 ms for a kept page while other programs were busy. All include about 4 ms for receiving and answering. Opening a database connection is the largest part. Cloudflare allows a page to run over now and then, but not all the time, and its processors differ from the laptop's. The test site decides whether more is needed. Kept pages work only on an own domain, not on the free `workers.dev` address, so the test site shows the slower case.
 - Photos upload from the browser straight to Cloudinary, with a signature from the server.
 - Spreadsheets are read in the browser and sent in batches of 50 rows.
 - Invoices are print-ready pages that the browser saves as PDF.
@@ -288,14 +288,16 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 
 ### Stage 2: Catalogue
 
-- [ ] Categories with their own filters, plus country of origin
-- [ ] Admin: add and edit products, options, stock, photos; spreadsheet upload with a list of row errors
-- [ ] Shop page: filters, sorting, pages of results
-- [ ] Search that forgives spelling mistakes
-- [ ] Price history chart and 30-day lowest price
-- [ ] Wishlist, back-in-stock email, Google login, "chat on WhatsApp" link
+- [x] Categories with their own filters, plus country of origin
+- [x] Admin: add and edit products, options, stock, photos; spreadsheet upload with a list of row errors
+- [x] Shop page: filters, sorting, pages of results
+- [x] Search that forgives spelling mistakes
+- [x] Price history chart and 30-day lowest price
+- [x] Wishlist, back-in-stock email, Google login, "chat on WhatsApp" link
 
-**Done when:** the owner adds a product with two options and photos from a phone and finds it by search, and a 200-row spreadsheet imports correctly.
+**Done when:** the owner adds a product with two options and photos from a phone and finds it by search, and a 200-row spreadsheet imports correctly. Both are tested in Chrome at phone and laptop size on every full test run.
+
+**Still to try with the real services:** photo upload to Cloudinary, Google login and real back-in-stock emails, once the owner's accounts exist, and adding a product on a real phone.
 
 ### Stage 3: Cart and checkout
 
@@ -383,7 +385,7 @@ Estimates, assuming 10 server requests and 20 database queries per visit:
 | 100,000 requests a day | 10,000 visits a day |
 | 100,000 database queries a day | 5,000 visits a day. **This one is reached first** |
 | 300 emails a day | 75 orders a day |
-| 25 Cloudinary credits a month | 25 GB of photo traffic if nothing else is used. Photos come in 4 fixed sizes to save credits |
+| 25 Cloudinary credits a month | 25 GB of photo traffic if nothing else is used. Photos come in 3 fixed sizes to save credits |
 | 500 MB database | Far more than a new store needs. Admin shows the size and warns at 70% |
 
 Admin shows daily use, so a limit is seen before it is reached.

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connect, prepareDatabase, recreateDatabase } from '../../scripts/database.ts';
 import { makeStaff } from '../../scripts/people.ts';
 import { addSamples } from '../../scripts/samples.ts';
+import type { ImportAnswer } from '../../src/db/queries/import.ts';
 import type { EditorDepartment, EditorProduct } from '../../src/db/queries/products.ts';
 import { errorOf, open, ownerUrl, read, send, signIn } from './helpers.ts';
 
@@ -411,5 +412,97 @@ describe('photos', () => {
     expect(await errorOf(await send('/admin/photos', {}, { cookie, env: { APP_ENV: 'live' } }))).toBe(
       'photosOff',
     );
+  });
+});
+
+describe('a spreadsheet', () => {
+  const rows = (from: number, count: number, extra = {}) =>
+    Array.from({ length: count }, (_, n) => ({
+      row: from + n,
+      cells: {
+        sku: `SHEET-${from + n}`,
+        name: `Sheet product ${from + Math.floor(n / 2)}`,
+        department: 'Travel',
+        country: 'India',
+        price: String(100 + n),
+        stock: '3',
+        size: n % 2 ? 'Large' : 'Small',
+        'detail:material': 'Steel',
+        ...extra,
+      },
+    }));
+  const upload = async (list: unknown, save: boolean) =>
+    (await (await send('/admin/import', { rows: list, save }, { cookie })).json()) as ImportAnswer;
+  const count = async () =>
+    (await owner.query("select count(*)::int as n from variants where sku like 'SHEET-%'")).rows[0]
+      .n as number;
+
+  it('is for the owner', async () => {
+    expect((await send('/admin/import', { rows: rows(2, 1), save: true })).status).toBe(401);
+    expect((await send('/admin/import', { rows: rows(2, 1), save: true }, { cookie: packer })).status).toBe(
+      403,
+    );
+  });
+
+  it('is checked first and changes nothing until it is saved', async () => {
+    const list = rows(2, 50);
+    const expected = { added: 25, changed: 0, problems: [], leftOut: [] };
+    expect(await upload(list, false)).toEqual(expected);
+    expect(await count()).toBe(0);
+    expect(await upload(list, true)).toEqual(expected);
+    expect(await count()).toBe(50);
+
+    const id = (await owner.query("select product_id from variants where sku = 'SHEET-3'")).rows[0]
+      .product_id;
+    const product = await productOf(id);
+    expect(product).toMatchObject({
+      name: 'Sheet product 2',
+      slug: 'sheet-product-2',
+      status: 'draft',
+      attributes: { material: 'Steel' },
+      versions: [
+        { sku: 'SHEET-2', options: { size: 'Small' }, pricePaise: 10000, onHand: 3 },
+        { sku: 'SHEET-3', options: { size: 'Large' }, pricePaise: 10100, onHand: 3 },
+      ],
+    });
+  });
+
+  it('can be uploaded again without adding anything twice', async () => {
+    expect(await upload(rows(2, 50), true)).toMatchObject({ added: 0, changed: 25 });
+    expect(await count()).toBe(50);
+    const { rows: moved } = await owner.query(
+      `select count(*)::int as n from stock_movements m join variants v on v.id = m.variant_id where sku like 'SHEET-%'`,
+    );
+    expect(moved[0].n).toBe(50);
+  });
+
+  it('with only SKU and Price changes prices and nothing else', async () => {
+    const [before] = (await owner.query("select product_id from variants where sku = 'SHEET-2'")).rows;
+    const old = await productOf(before.product_id);
+    const answer = await upload([{ row: 2, cells: { sku: 'sheet-2', price: '95' } }], true);
+    expect(answer).toEqual({ added: 0, changed: 1, problems: [], leftOut: [] });
+    const now = await productOf(before.product_id);
+    expect({ ...now, changedAt: '' }).toEqual({
+      ...old,
+      changedAt: '',
+      versions: [{ ...old.versions[0]!, pricePaise: 9500 }, old.versions[1]],
+    });
+  });
+
+  it('saves the right products and names the rows that are wrong', async () => {
+    const list = rows(100, 4);
+    list[3]!.cells.price = 'ask us';
+    const answer = await upload(list, true);
+    expect(answer).toMatchObject({
+      added: 1,
+      problems: [{ row: 103, column: 'Price' }],
+      leftOut: [102, 103],
+    });
+    expect(await count()).toBe(52);
+  });
+
+  it('cannot be too long or empty', async () => {
+    expect((await send('/admin/import', { rows: rows(2, 151), save: false }, { cookie })).status).toBe(400);
+    expect((await send('/admin/import', { rows: [], save: false }, { cookie })).status).toBe(400);
   });
 });

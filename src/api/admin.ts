@@ -7,12 +7,14 @@ import { withDb } from '../db/client.ts';
 import { listStock } from '../db/queries/catalogue.ts';
 import {
   readDepartments,
-  readProduct,
+  readProducts,
   saveDepartment,
   saveProduct,
   type SaveResult,
 } from '../db/queries/products.ts';
+import { importRows } from '../db/queries/import.ts';
 import { devPhotos } from '../db/schema.ts';
+import { largestBatch } from '../domain/import.ts';
 import { checkDetails, DepartmentInput, fieldProblems, ProductInput } from '../domain/product-input.ts';
 import { t } from '../i18n/index.ts';
 import { logError } from '../services/log.ts';
@@ -47,7 +49,7 @@ admin.get('/stock', staffOnly('owner', 'packer', 'support'), async (c) =>
 
 admin.get('/products/:id', owner, async (c) => {
   const wanted = id(c);
-  const product = wanted && (await withDb(c.env.DB, (db) => readProduct(db, wanted)));
+  const [product] = wanted ? await withDb(c.env.DB, (db) => readProducts(db, [wanted])) : [];
   return product ? c.json({ product }) : problem(c, 404, 'notFound');
 });
 
@@ -109,6 +111,24 @@ async function alertNow(env: ApiEnv['Bindings']) {
     logError('Stock alerts failed', error);
   }
 }
+
+/* Spreadsheet */
+
+const Part = z.object({
+  rows: z
+    .array(z.object({ row: z.number().int(), cells: z.record(z.string().max(100), z.string().max(5000)) }))
+    .min(1)
+    .max(largestBatch),
+  save: z.boolean(),
+});
+admin.post('/import', owner, async (c) => {
+  const input = Part.safeParse(await body(c));
+  if (!input.success) return problem(c, 400, 'request');
+  const { rows, save } = input.data;
+  const answer = await withDb(c.env.DB, (db) => importRows(db, rows, c.var.viewer.id, save));
+  if (save) c.executionCtx.waitUntil(alertNow(c.env));
+  return c.json(answer);
+});
 
 /* Departments */
 

@@ -8,7 +8,12 @@ type Props = { title: string; role: StaffRole | null };
 const { title, role } = Astro.props;
 const pages: [path: string, text: TextKey][] = [
   ['/admin', 'admin.products'],
-  ...(role === 'owner' ? ([['/admin/departments', 'admin.departments']] as [string, TextKey][]) : []),
+  ...(role === 'owner'
+    ? ([
+        ['/admin/departments', 'admin.departments'],
+        ['/admin/import', 'admin.import'],
+      ] as [string, TextKey][])
+    : []),
 ];
 const path = Astro.url.pathname;
 const isHere = (page: string) => path === page || (page === '/admin' && path.startsWith('/admin/products'));
