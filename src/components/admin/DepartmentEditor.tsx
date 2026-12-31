@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { get, post, put } from '../../client/api.ts';
 import type { EditorDepartment } from '../../db/queries/products.ts';
-import { DepartmentInput, fieldProblems } from '../../domain/product-input.ts';
+import { fieldProblems } from '../../domain/fields.ts';
+import { DepartmentInput } from '../../domain/product-input.ts';
 import { t } from '../../i18n/index.ts';
 import { focusFirstProblem, SelectField, TextField } from '../ui/fields.tsx';
 import './editor.css';
@@ -33,7 +34,7 @@ export default function DepartmentEditor() {
   if (!departments) return <p role="status">{message || t('department.loading')}</p>;
   const last = Math.max(0, ...departments.map((item) => item.position));
   return (
-    <div className="departments">
+    <div className="entries">
       <p className="soft">{t('department.lead')}</p>
       {departments.map((department) => (
         <details key={department.id}>

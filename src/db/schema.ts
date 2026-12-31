@@ -336,7 +336,73 @@ export const wishlistItems = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.productId] })],
 );
 
+export const addresses = pgTable(
+  'addresses',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** Ten digits, without 91 in front. */
+    phone: text('phone').notNull(),
+    line1: text('line1').notNull(),
+    line2: text('line2'),
+    city: text('city').notNull(),
+    state: text('state').notNull(),
+    pincode: text('pincode').notNull(),
+    isDefault: boolean('is_default').notNull().default(false),
+    ...stamps,
+  },
+  (t) => [
+    index('addresses_user').on(t.userId),
+    uniqueIndex('addresses_one_default')
+      .on(t.userId)
+      .where(sql`${t.isDefault}`),
+  ],
+);
+
 /* Buying */
+
+export const coupons = pgTable(
+  'coupons',
+  {
+    id: id(),
+    code: text('code').notNull().unique(),
+    kind: text('kind', { enum: ['percent', 'amount'] }).notNull(),
+    /** A whole percentage, or paise. */
+    value: integer('value').notNull(),
+    minimumPaise: integer('minimum_paise').notNull().default(0),
+    /** The most a percentage may take off. */
+    capPaise: integer('cap_paise'),
+    startsAt: time('starts_at').notNull(),
+    endsAt: time('ends_at'),
+    maxUses: integer('max_uses'),
+    maxPerPerson: integer('max_per_person'),
+    isActive: boolean('is_active').notNull().default(true),
+    ...stamps,
+  },
+  (t) => [
+    check('coupons_code', sql`${t.code} ~ '^[A-Z0-9]{4,20}$'`),
+    check('coupons_value', sql`${t.value} > 0 and (${t.kind} <> 'percent' or ${t.value} <= 100)`),
+  ],
+);
+
+/** One row for each order that used a coupon. The orders table comes with checkout. */
+export const couponUses = pgTable(
+  'coupon_uses',
+  {
+    orderId: uuid('order_id').primaryKey(),
+    couponId: uuid('coupon_id')
+      .notNull()
+      .references(() => coupons.id),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** In small letters. Guests have no account, so the limit for one person also looks at this. */
+    email: text('email').notNull(),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('coupon_uses_coupon').on(t.couponId, t.userId), index('coupon_uses_email').on(t.email)],
+);
 
 /** One cart for each signed-in person, and one for each browser where nobody is signed in. */
 export const carts = pgTable(
@@ -349,6 +415,7 @@ export const carts = pgTable(
     /** The browser holds the token itself. Only its hash is kept, so a leaked table opens no cart. */
     tokenHash: text('token_hash').unique(),
     pincode: text('pincode'),
+    couponId: uuid('coupon_id').references(() => coupons.id, { onDelete: 'set null' }),
     ...stamps,
   },
   (t) => [

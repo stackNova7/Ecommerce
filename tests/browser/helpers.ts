@@ -11,6 +11,10 @@ export const browserDatabase = () => {
 
 /** Signs in the way a customer does, reading the code from the laptop's email page. */
 export async function signIn(page: Page, email: string) {
+  // Every test comes from the same address, and together they ask for more codes than one address may.
+  const { client } = await connect(browserDatabase());
+  await client.query(`delete from rate_limits where key like 'login-code:ip:%'`);
+  await client.end();
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByRole('button', { name: 'Email me a code' }).click();
   await expect(page.getByText(`We sent a code to ${email}`)).toBeVisible();
@@ -31,6 +35,18 @@ export async function promote(email: string) {
   const { client, db } = await connect(browserDatabase());
   await makeStaff(db, email, 'owner');
   await client.end();
+}
+
+/** Signs in as the owner and opens an admin page. */
+export async function openAsOwner(page: Page, name: string, path: string) {
+  const email = `${name}-${Date.now()}@example.com`;
+  await page.goto('/login');
+  await signIn(page, email);
+  await expect(page).toHaveURL(/\/account/);
+  await promote(email);
+  await page.goto(path);
+  // The page can be used once its script has started.
+  await expect(page.locator('astro-island[ssr]')).toHaveCount(0);
 }
 
 export async function makeSignInOlder(email: string, hours: number) {

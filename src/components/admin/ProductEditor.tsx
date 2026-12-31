@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { get, post, put } from '../../client/api.ts';
 import type { EditorDepartment, EditorProduct } from '../../db/queries/products.ts';
-import { fieldProblems, ProductInput } from '../../domain/product-input.ts';
+import { fieldProblems } from '../../domain/fields.ts';
+import { ProductInput } from '../../domain/product-input.ts';
 import { t } from '../../i18n/index.ts';
 import { focusFirstProblem, SelectField, TextArea, TextField } from '../ui/fields.tsx';
 import PhotoFields from './PhotoFields.tsx';

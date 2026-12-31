@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { workOutCart, type CartItem } from '../../src/domain/cart.ts';
 import type { Zone } from '../../src/domain/delivery.ts';
 
-const near: Zone = { prefixes: ['56'], chargePaise: 4900, daysMin: 2, daysMax: 3, cashAllowed: true };
+const near: Zone = {
+  prefixes: ['56'],
+  chargePaise: 4900,
+  daysMin: 2,
+  daysMax: 3,
+  cashAllowed: true,
+  isActive: true,
+};
 const far: Zone = { ...near, prefixes: ['57'], chargePaise: 6900 };
 const item = (part: Partial<CartItem> = {}): CartItem => ({
   sku: 'A',

@@ -58,6 +58,7 @@ describe('delivery', () => {
     daysMin: 2,
     daysMax: 3,
     cashAllowed: true,
+    isActive: true,
   });
   const zones = [zone(6900, '57', '58', '59'), zone(4900, '56'), zone(2900, '5601'), zone(9900, '560100')];
 

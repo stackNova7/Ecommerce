@@ -1,13 +1,16 @@
 import { sql } from 'drizzle-orm';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { defineMiddleware } from 'hono/handler';
 import { z } from 'zod';
 import { findViewer } from '../auth/viewer.ts';
 import { withDb } from '../db/client.ts';
 import { useLimit } from '../db/queries/limits.ts';
+import { deleteAddress, listAddresses, saveAddress } from '../db/queries/addresses.ts';
 import { savedSlugs, setSaved } from '../db/queries/saved.ts';
+import { AddressInput } from '../domain/address.ts';
+import { fieldProblems } from '../domain/fields.ts';
 import { problem } from './errors.ts';
-import { body, Email, visitorAddress } from './input.ts';
+import { body, Email, idOf, visitorAddress } from './input.ts';
 import type { ApiEnv } from './types.ts';
 
 const signedIn = defineMiddleware<ApiEnv>(async (c, next) => {
@@ -31,6 +34,32 @@ shopper.post('/wishlist', signedIn, async (c) => {
   const { slug, saved } = input.data;
   const done = await withDb(c.env.DB, (db) => setSaved(db, c.var.viewer.id, slug, saved));
   return done ? c.json({ saved }) : problem(c, 404, 'notFound');
+});
+
+/* Addresses. Every answer is the whole list, because saving one can change which is used first. */
+
+const addressesOf = async (c: Context<ApiEnv>) =>
+  c.json({ addresses: await withDb(c.env.DB, (db) => listAddresses(db, c.var.viewer.id)) });
+
+const storeAddress = async (c: Context<ApiEnv>, existing?: string) => {
+  const input = AddressInput.safeParse(await body(c));
+  if (!input.success) return problem(c, 400, 'fields', {}, fieldProblems(input.error));
+  const result = await withDb(c.env.DB, (db) => saveAddress(db, c.var.viewer.id, input.data, existing));
+  if (result === 'missing') return problem(c, 404, 'notFound');
+  if (result === 'full') return problem(c, 409, 'addressFull');
+  return addressesOf(c);
+};
+
+shopper.get('/addresses', signedIn, addressesOf);
+shopper.post('/addresses', signedIn, (c) => storeAddress(c));
+shopper.put('/addresses/:id', signedIn, async (c) => {
+  const wanted = idOf(c);
+  return wanted ? storeAddress(c, wanted) : problem(c, 404, 'notFound');
+});
+shopper.delete('/addresses/:id', signedIn, async (c) => {
+  const wanted = idOf(c);
+  const gone = wanted && (await withDb(c.env.DB, (db) => deleteAddress(db, c.var.viewer.id, wanted)));
+  return gone ? addressesOf(c) : problem(c, 404, 'notFound');
 });
 
 const Alert = z.object({ sku: z.string().min(1).max(80), email: Email });

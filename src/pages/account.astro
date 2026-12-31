@@ -1,9 +1,11 @@
 ---
+import Addresses from '../components/account/Addresses.tsx';
 import SignOut from '../components/SignOut.astro';
 import Button from '../components/ui/Button.astro';
 import ProductCard from '../components/ProductCard.astro';
 import { findViewer } from '../auth/viewer.ts';
 import { withDb } from '../db/client.ts';
+import { listAddresses } from '../db/queries/addresses.ts';
 import { listSaved } from '../db/queries/saved.ts';
 import { t } from '../i18n/index.ts';
 import Store from '../layouts/Store.astro';
@@ -11,7 +13,10 @@ import { settings } from '../server.ts';
 
 const viewer = await findViewer(settings, Astro.request.headers);
 if (!viewer) return Astro.redirect('/login?next=/account');
-const saved = await withDb(settings.DB, (db) => listSaved(db, viewer.id));
+const { saved, addresses } = await withDb(settings.DB, async (db) => ({
+  saved: await listSaved(db, viewer.id),
+  addresses: await listAddresses(db, viewer.id),
+}));
 Astro.response.headers.set('cache-control', 'private, no-store');
 ---
 
@@ -24,6 +29,11 @@ Astro.response.headers.set('cache-control', 'private, no-store');
       {viewer.role && <Button href="/admin">{t('account.admin')}</Button>}
       <SignOut />
     </div>
+
+    <section aria-labelledby="addresses-title">
+      <h2 id="addresses-title">{t('address.title')}</h2>
+      <Addresses client:only="react" first={addresses} />
+    </section>
 
     <section aria-labelledby="saved-title">
       <h2 id="saved-title">{t('save.title')}</h2>

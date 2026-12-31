@@ -43,6 +43,20 @@
       "when": 1798698103010,
       "tag": "0005_carts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798698946846,
+      "tag": "0006_addresses",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798699275919,
+      "tag": "0007_coupons",
+      "breakpoints": true
     }
   ]
 }

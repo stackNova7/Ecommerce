@@ -4,6 +4,8 @@ export type Zone = {
   daysMin: number;
   daysMax: number;
   cashAllowed: boolean;
+  /** Off means that nothing is delivered there, whatever a wider area says. */
+  isActive: boolean;
 };
 
 export type DeliveryAnswer =
@@ -29,9 +31,12 @@ export function findDelivery(input: string, zones: Zone[]): DeliveryAnswer {
       }
     }
   }
-  return best ? { status: 'served', pincode, zone: best.zone } : { status: 'not_served', pincode };
+  return best?.zone.isActive
+    ? { status: 'served', pincode, zone: best.zone }
+    : { status: 'not_served', pincode };
 }
 
 export function lowestCharge(zones: Zone[]): number | null {
-  return zones.length ? Math.min(...zones.map((zone) => zone.chargePaise)) : null;
+  const charges = zones.filter((zone) => zone.isActive).map((zone) => zone.chargePaise);
+  return charges.length ? Math.min(...charges) : null;
 }

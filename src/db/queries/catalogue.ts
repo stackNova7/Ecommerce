@@ -3,18 +3,8 @@ import { mayShowGst } from '../../domain/price.ts';
 import type { Options } from '../../domain/options.ts';
 import type { PricePeriod } from '../../domain/price-history.ts';
 import { stockState, type StockState } from '../../domain/stock.ts';
-import type { Zone } from '../../domain/delivery.ts';
 import type { Db } from '../client.ts';
-import {
-  categories,
-  deliveryPrefixes,
-  deliveryZones,
-  images,
-  products,
-  sellers,
-  stock,
-  variants,
-} from '../schema.ts';
+import { categories, images, products, sellers, stock, variants } from '../schema.ts';
 
 export type Picture = { source: string; alt: string };
 
@@ -110,22 +100,6 @@ export async function findProduct(db: Db, slug: string): Promise<ProductPage | n
       history: version.history.map(([pricePaise, from, to]) => ({ pricePaise, from, to })),
     })),
   };
-}
-
-export async function listZones(db: Db): Promise<Zone[]> {
-  return db
-    .select({
-      prefixes: sql<string[]>`array_agg(${deliveryPrefixes.prefix} order by ${deliveryPrefixes.prefix})`,
-      chargePaise: deliveryZones.chargePaise,
-      daysMin: deliveryZones.daysMin,
-      daysMax: deliveryZones.daysMax,
-      cashAllowed: deliveryZones.cashAllowed,
-    })
-    .from(deliveryZones)
-    .innerJoin(deliveryPrefixes, eq(deliveryPrefixes.zoneId, deliveryZones.id))
-    .where(eq(deliveryZones.isActive, true))
-    .groupBy(deliveryZones.id)
-    .orderBy(asc(deliveryZones.chargePaise));
 }
 
 /** Every version with its exact stock, for staff. */

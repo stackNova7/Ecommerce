@@ -32,7 +32,7 @@ async function call<T>(path: string, options?: RequestInit): Promise<Answer<T>> 
 export const get = <T>(path: string) => call<T>(path);
 
 const send =
-  (method: 'POST' | 'PUT') =>
+  (method: 'POST' | 'PUT' | 'DELETE') =>
   <T>(path: string, body: unknown = {}) =>
     call<T>(path, {
       method,
@@ -41,3 +41,4 @@ const send =
     });
 export const post = send('POST');
 export const put = send('PUT');
+export const remove = send('DELETE');

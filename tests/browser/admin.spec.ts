@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { browserDatabase, checkLayout, promote, signIn } from './helpers.ts';
+import { expect, test } from '@playwright/test';
+import { browserDatabase, checkLayout, openAsOwner } from './helpers.ts';
 import { connect } from '../../scripts/database.ts';
 import { makeXlsx } from './xlsx.ts';
 
@@ -9,18 +9,6 @@ test.beforeEach(({ page }) => {
   page.on('pageerror', (error) => problems.push(error.message));
 });
 test.afterEach(() => expect(problems).toEqual([]));
-
-/** Signs in as the owner and opens an admin page. */
-async function openAsOwner(page: Page, name: string, path: string) {
-  const email = `${name}-${Date.now()}@example.com`;
-  await page.goto('/login');
-  await signIn(page, email);
-  await expect(page).toHaveURL(/\/account/);
-  await promote(email);
-  await page.goto(path);
-  // The page can be used once its script has started.
-  await expect(page.locator('astro-island[ssr]')).toHaveCount(0);
-}
 
 test('the owner adds a product with two options and photos, and finds it by search', async ({
   page,

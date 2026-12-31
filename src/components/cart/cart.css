@@ -8,9 +8,6 @@
 .cart .note:focus {
   outline: none;
 }
-.cart .problem {
-  color: var(--problem);
-}
 .cart .empty {
   display: grid;
   justify-items: start;
@@ -109,9 +106,6 @@
 .cart aside form .button {
   margin-top: 29.5px;
 }
-.cart aside .field .problem {
-  margin-top: 6px;
-}
 .cart table {
   width: 100%;
   border-collapse: collapse;
@@ -129,6 +123,18 @@
   padding-top: 16px;
   border-top: 1px solid var(--line);
   font-size: 22px;
+}
+.cart summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+  text-decoration-thickness: 1px;
+}
+.cart details[open] summary {
+  margin-bottom: 4px;
 }
 @media (max-width: 960px) {
   .cart .columns {

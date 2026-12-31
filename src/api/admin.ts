@@ -15,13 +15,14 @@ import {
 import { importRows } from '../db/queries/import.ts';
 import { devPhotos } from '../db/schema.ts';
 import { largestBatch } from '../domain/import.ts';
-import { checkDetails, DepartmentInput, fieldProblems, ProductInput } from '../domain/product-input.ts';
+import { fieldProblems } from '../domain/fields.ts';
+import { checkDetails, DepartmentInput, ProductInput } from '../domain/product-input.ts';
 import { t } from '../i18n/index.ts';
 import { logError } from '../services/log.ts';
 import { pictureType, planUpload } from '../services/photos.ts';
 import { sendStockAlerts } from '../services/stock-alerts.ts';
 import { problem } from './errors.ts';
-import { body } from './input.ts';
+import { body, idOf } from './input.ts';
 import type { ApiEnv } from './types.ts';
 
 /** Every admin route names the roles that may use it. The page hiding a button is not enough. */
@@ -39,7 +40,6 @@ export const staffOnly = (...roles: StaffRole[]) =>
 
 export const admin = new Hono<ApiEnv>();
 const owner = staffOnly('owner');
-const id = (c: Context) => z.uuid().safeParse(c.req.param('id')).data ?? null;
 
 admin.get('/stock', staffOnly('owner', 'packer', 'support'), async (c) =>
   c.json({ items: await withDb(c.env.DB, listStock) }),
@@ -48,7 +48,7 @@ admin.get('/stock', staffOnly('owner', 'packer', 'support'), async (c) =>
 /* Products */
 
 admin.get('/products/:id', owner, async (c) => {
-  const wanted = id(c);
+  const wanted = idOf(c);
   const [product] = wanted ? await withDb(c.env.DB, (db) => readProducts(db, [wanted])) : [];
   return product ? c.json({ product }) : problem(c, 404, 'notFound');
 });
@@ -97,7 +97,7 @@ admin.post('/products', owner, async (c) => save(c, undefined, await body(c)));
 const Change = z.object({ changedAt: z.string(), product: z.unknown() });
 admin.put('/products/:id', owner, async (c) => {
   const input = Change.safeParse(await body(c));
-  const wanted = id(c);
+  const wanted = idOf(c);
   if (!wanted) return problem(c, 404, 'notFound');
   if (!input.success) return problem(c, 400, 'request');
   return save(c, { id: wanted, changedAt: input.data.changedAt }, input.data.product);
@@ -144,7 +144,7 @@ const storeDepartment = async (c: Context<ApiEnv>, wanted?: string) => {
 };
 admin.post('/departments', owner, (c) => storeDepartment(c));
 admin.put('/departments/:id', owner, async (c) => {
-  const wanted = id(c);
+  const wanted = idOf(c);
   return wanted ? storeDepartment(c, wanted) : problem(c, 404, 'notFound');
 });
 
@@ -170,7 +170,7 @@ admin.post('/photos/laptop', owner, async (c) => {
 });
 
 export const laptopPhotos = new Hono<ApiEnv>().get('/:id', async (c) => {
-  const wanted = c.env.APP_ENV === 'local' ? id(c) : null;
+  const wanted = c.env.APP_ENV === 'local' ? idOf(c) : null;
   const [photo] = wanted
     ? await withDb(c.env.DB, (db) => db.select().from(devPhotos).where(eq(devPhotos.id, wanted)))
     : [];

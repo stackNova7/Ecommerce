@@ -100,7 +100,7 @@ h2 {
 .message {
   min-height: 24px;
 }
-.message.problem {
+.problem {
   color: var(--problem);
 }
 .only-readers {
@@ -196,8 +196,30 @@ h2 {
   outline: 2px solid var(--ink);
   outline-offset: 1px;
 }
-.field input[aria-invalid='true'] {
+.field textarea {
+  display: block;
+  width: 100%;
+  padding: 13px 15px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+  background: var(--ground);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+.field textarea:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.field [aria-invalid='true'] {
   border-color: var(--problem);
+}
+.field .hint {
+  color: var(--ink-soft);
+}
+.field .hint,
+.field .problem {
+  margin-top: 6px;
 }
 
 .tick {

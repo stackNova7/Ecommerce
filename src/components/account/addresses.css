@@ -1,0 +1,42 @@
+.addresses .note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 20px;
+  min-height: 44px;
+}
+.addresses .note:focus {
+  outline: none;
+}
+.addresses ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 0 clamp(24px, 3vw, 48px);
+  margin-bottom: 28px;
+}
+.addresses li {
+  padding-block: 20px 10px;
+  border-top: 1px solid var(--line);
+}
+.addresses address {
+  font-style: normal;
+  overflow-wrap: anywhere;
+}
+.addresses strong {
+  margin-right: 12px;
+  font-weight: 560;
+}
+.addresses .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 24px;
+}
+.addresses form {
+  display: grid;
+  gap: 16px;
+  max-width: 430px;
+}
+.addresses > .soft {
+  margin-bottom: 20px;
+}

@@ -1,8 +1,10 @@
 import { Hono } from 'hono';
 import { createLogin } from '../auth/login.ts';
 import { withDb } from '../db/client.ts';
-import { listZones } from '../db/queries/catalogue.ts';
+import { listZones } from '../db/queries/delivery.ts';
 import { logError } from '../services/log.ts';
+import { adminCoupons } from './admin-coupons.ts';
+import { adminDelivery } from './admin-delivery.ts';
 import { admin, laptopPhotos } from './admin.ts';
 import { cart } from './cart.ts';
 import { problem } from './errors.ts';
@@ -28,7 +30,7 @@ api.use(async (c, next) => {
 
 api.get('/delivery/zones', async (c) => {
   const zones = await withDb(c.env.DB_CACHED, listZones);
-  c.header('cache-control', c.env.APP_ENV === 'local' ? 'no-store' : 'public, max-age=3600');
+  c.header('cache-control', c.env.APP_ENV === 'local' ? 'no-store' : 'public, max-age=60');
   return c.json({ zones });
 });
 
@@ -42,6 +44,8 @@ api.get('/auth/callback/google', (c) =>
     : problem(c, 404, 'notFound'),
 );
 api.route('/admin', admin);
+api.route('/admin', adminDelivery);
+api.route('/admin', adminCoupons);
 api.route('/photos', laptopPhotos);
 
 api.all('*', (c) => problem(c, 404, 'notFoundTitle'));

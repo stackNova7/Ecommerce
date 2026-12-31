@@ -14,10 +14,11 @@ const available = sql`greatest(0, coalesce(s.on_hand - s.reserved, 0))`;
 export async function readCart(
   db: Db,
   holder: Holder,
-): Promise<{ items: CartItem[]; pincode: string | null } | null> {
+): Promise<{ items: CartItem[]; pincode: string | null; couponId: string | null } | null> {
   const [cart] = await db
     .select({
       pincode: carts.pincode,
+      couponId: carts.couponId,
       items: sql<CartItem[]>`(
         select coalesce(json_agg(json_build_object(
           'sku', v.sku, 'slug', p.slug, 'name', p.name_en, 'options', v.options,
@@ -125,6 +126,11 @@ export async function setPincode(db: Db, holder: Holder, pincode: string) {
   await openCart(db, holder, pincode);
 }
 
+export async function setCoupon(db: Db, holder: Holder, couponId: string | null) {
+  const cart = await openCart(db, holder);
+  await db.update(carts).set({ couponId }).where(eq(carts.id, cart));
+}
+
 /**
  * Moves a browser's cart into the cart of the person who has just signed in. When both hold the
  * same thing, the larger number is kept: adding them up would surprise someone who had put the
@@ -134,7 +140,7 @@ export async function mergeCart(db: Db, userId: string, tokenHash: string) {
   await db.transaction(async (tx) => {
     // A second request that arrives at the same moment waits here and then finds nothing to move.
     const [guest] = await tx
-      .select({ id: carts.id, pincode: carts.pincode })
+      .select({ id: carts.id, pincode: carts.pincode, couponId: carts.couponId })
       .from(carts)
       .where(eq(carts.tokenHash, tokenHash))
       .for('update');
@@ -145,6 +151,7 @@ export async function mergeCart(db: Db, userId: string, tokenHash: string) {
       select ${cart}, variant_id, quantity, price_paise, created_at from cart_items where cart_id = ${guest.id}
       on conflict (cart_id, variant_id) do update
       set quantity = greatest(item.quantity, excluded.quantity), price_paise = excluded.price_paise`);
+    if (guest.couponId) await tx.update(carts).set({ couponId: guest.couponId }).where(eq(carts.id, cart));
     await tx.delete(carts).where(eq(carts.id, guest.id));
   });
 }

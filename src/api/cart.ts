@@ -8,16 +8,21 @@ import {
   guestCartDays,
   mergeCart,
   readCart,
+  setCoupon,
   setPincode,
   setQuantity,
   type CartChange,
   type Holder,
 } from '../db/queries/cart.ts';
-import { listZones } from '../db/queries/catalogue.ts';
-import { useLimit } from '../db/queries/limits.ts';
+import { findCoupon, readCartCoupon } from '../db/queries/coupons.ts';
+import { listZones } from '../db/queries/delivery.ts';
+import { isUsedUp, useLimit } from '../db/queries/limits.ts';
 import { mostPerItem, workOutCart, type Cart } from '../domain/cart.ts';
+import { couponProblem, couponText } from '../domain/coupon.ts';
+import { CouponCode } from '../domain/coupon-input.ts';
 import { cleanPincode } from '../domain/delivery.ts';
 import { pictureUrl } from '../domain/pictures.ts';
+import { t } from '../i18n/index.ts';
 import { problem } from './errors.ts';
 import { body, visitorAddress } from './input.ts';
 import type { ApiEnv } from './types.ts';
@@ -25,6 +30,8 @@ import type { ApiEnv } from './types.ts';
 const cookie = 'zuno.cart';
 /** Many phones share one address in India, so this only stops floods. */
 const newCarts = { max: 300, minutes: 60 };
+/** Stops someone from trying codes until one works. Right codes are not counted. */
+const wrongCodes = { max: 30, minutes: 60 };
 
 const Sku = z.string().min(1).max(40);
 const Pincode = z.string().max(20).transform(cleanPincode);
@@ -81,9 +88,12 @@ async function holderFor(c: Context<ApiEnv>, { db, holder }: Visitor): Promise<H
   return { tokenHash: await hash(token) };
 }
 
+const personOf = (holder: Holder | null) => (holder && 'userId' in holder ? holder.userId : null);
+
 async function answer(c: Context<ApiEnv>, db: Db, holder: Holder | null) {
   const held = holder && (await readCart(db, holder));
-  const cart = workOutCart(held?.items ?? [], held?.pincode ?? null, await listZones(db));
+  const coupon = held?.couponId ? await readCartCoupon(db, held.couponId, personOf(holder)) : null;
+  const cart = workOutCart(held?.items ?? [], held?.pincode ?? null, await listZones(db), coupon);
   const shown = (lines: Cart['lines']) =>
     lines.map((line) => ({
       ...line,
@@ -143,3 +153,32 @@ cart.put('/pincode', async (c) => {
     return answer(c, visitor.db, visitor.holder);
   });
 });
+
+cart.put('/coupon', async (c) => {
+  const code = z.object({ code: CouponCode }).safeParse(await body(c)).data?.code;
+  if (!code) return refuseCode(c, t('coupon.unknown'));
+  return forVisitor(c, async ({ db, holder }) => {
+    const held = holder && (await readCart(db, holder));
+    if (!holder || !held?.items.length) return problem(c, 409, 'cartEmpty');
+
+    const key = `coupon:ip:${visitorAddress(c)}`;
+    const { usedUp, retryMinutes } = await isUsedUp(db, key, wrongCodes.max, wrongCodes.minutes);
+    if (usedUp) return problem(c, 429, 'tooMany', { minutes: retryMinutes });
+    const coupon = await findCoupon(db, code, personOf(holder));
+    const wrong = coupon ? couponProblem(coupon, Infinity, Date.now()) : ({ kind: 'unknown' } as const);
+    if (wrong?.kind === 'unknown') await useLimit(db, key, wrongCodes.max, wrongCodes.minutes);
+    if (!coupon || wrong) return refuseCode(c, couponText(wrong ?? { kind: 'unknown' }, code));
+    await setCoupon(db, holder, coupon.id);
+    return answer(c, db, holder);
+  });
+});
+
+cart.delete('/coupon', (c) =>
+  forVisitor(c, async ({ db, holder }) => {
+    if (holder) await setCoupon(db, holder, null);
+    return answer(c, db, holder);
+  }),
+);
+
+/** The reason belongs beside the field, in the same shape as every other form. */
+const refuseCode = (c: Context<ApiEnv>, text: string) => problem(c, 400, 'fields', {}, { code: text });

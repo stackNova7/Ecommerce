@@ -1,3 +1,4 @@
+import { couponDiscount, couponProblem, type Coupon, type CouponProblem } from './coupon.ts';
 import { findDelivery, lowestCharge, type Zone } from './delivery.ts';
 import type { Options } from './options.ts';
 
@@ -47,13 +48,22 @@ export type Cart = {
   pincode: string | null;
   delivery: CartDelivery;
   itemsPaise: number;
+  /** A coupon stays in the cart while it does not work yet, so the shopper sees what is missing. */
+  coupon: { code: string; discountPaise: number; problem: CouponProblem | null } | null;
+  /** Items, less the coupon, plus one delivery charge. */
   totalPaise: number;
 };
 
 export const mostOf = (available: number) => Math.max(0, Math.min(mostPerItem, available));
 
 /** Works out a cart from prices and stock in the database. Nothing the browser says about money is used. */
-export function workOutCart(items: CartItem[], pincode: string | null, zones: Zone[]): Cart {
+export function workOutCart(
+  items: CartItem[],
+  pincode: string | null,
+  zones: Zone[],
+  coupon: Coupon | null = null,
+  now = Date.now(),
+): Cart {
   const all = items.map(({ available, addedPaise, wanted, ...item }): CartLine => {
     const max = item.onSale ? mostOf(available) : 0;
     const quantity = Math.min(wanted, max);
@@ -67,6 +77,8 @@ export function workOutCart(items: CartItem[], pincode: string | null, zones: Zo
   });
   const lines = all.filter((line) => line.quantity > 0);
   const itemsPaise = lines.reduce((sum, line) => sum + line.pricePaise * line.quantity, 0);
+  const problem = coupon && couponProblem(coupon, itemsPaise, now);
+  const discountPaise = coupon && !problem ? couponDiscount(coupon, itemsPaise) : 0;
   const delivery = cartDelivery(pincode, zones);
   // One delivery charge for the whole cart, however many things are in it.
   const charge =
@@ -82,7 +94,8 @@ export function workOutCart(items: CartItem[], pincode: string | null, zones: Zo
     pincode,
     delivery,
     itemsPaise,
-    totalPaise: lines.length ? itemsPaise + charge : 0,
+    coupon: coupon && { code: coupon.code, discountPaise, problem },
+    totalPaise: lines.length ? itemsPaise - discountPaise + charge : 0,
   };
 }
 

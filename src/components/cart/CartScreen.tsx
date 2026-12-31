@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { get, put, post, type Answer } from '../../client/api.ts';
+import { get, post, put, remove, type Answer } from '../../client/api.ts';
 import { setCartCount, type CartAnswer } from '../../client/cart.ts';
 import { rememberPincode, savedPincode } from '../../client/delivery.ts';
 import type { Cart, CartLine } from '../../domain/cart.ts';
+import { couponText } from '../../domain/coupon.ts';
 import { cleanPincode } from '../../domain/delivery.ts';
 import { formatRupees } from '../../domain/money.ts';
 import { optionText } from '../../domain/options.ts';
@@ -30,12 +31,16 @@ export default function CartScreen() {
     setCartCount(next.count);
   }
 
-  function change(send: () => Promise<Answer<CartAnswer>>): Promise<Answer<CartAnswer>> {
+  /** `quiet` leaves the message to the form that asked. */
+  function change(
+    send: () => Promise<Answer<CartAnswer>>,
+    quiet: (answer: Answer<CartAnswer>) => boolean = () => false,
+  ): Promise<Answer<CartAnswer>> {
     const work = queue.current.then(async () => {
       setBusy(true);
       const answer = await send();
       if (answer.ok) show(answer.data.cart);
-      else {
+      else if (!quiet(answer)) {
         // The screen may show what the shopper chose, so the real cart is read again.
         const real = await get<CartAnswer>('/api/cart');
         if (real.ok) show(real.data.cart);
@@ -73,7 +78,7 @@ export default function CartScreen() {
     void change(() => put(`/api/cart/items/${encodeURIComponent(line.sku)}`, { quantity }));
   }
 
-  async function remove(line: CartLine) {
+  async function takeOut(line: CartLine) {
     const answer = await change(() =>
       put(`/api/cart/items/${encodeURIComponent(line.sku)}`, { quantity: 0 }),
     );
@@ -122,7 +127,7 @@ export default function CartScreen() {
             {cart.lines.length > 0 && (
               <ul className="lines">
                 {cart.lines.map((line) => (
-                  <Line key={line.sku} line={line} setQuantity={setQuantity} remove={remove} />
+                  <Line key={line.sku} line={line} setQuantity={setQuantity} takeOut={takeOut} />
                 ))}
               </ul>
             )}
@@ -132,7 +137,7 @@ export default function CartScreen() {
                 <p className="soft small">{t('cart.unavailableText')}</p>
                 <ul className="lines">
                   {cart.unavailable.map((line) => (
-                    <Line key={line.sku} line={line} setQuantity={setQuantity} remove={remove} />
+                    <Line key={line.sku} line={line} setQuantity={setQuantity} takeOut={takeOut} />
                   ))}
                 </ul>
               </section>
@@ -145,6 +150,14 @@ export default function CartScreen() {
                 if (answer.ok) rememberPincode(pincode);
               })
             }
+            applyCoupon={async (code) => {
+              const answer = await change(
+                () => put('/api/cart/coupon', { code }),
+                (refused) => !refused.ok,
+              );
+              return answer.ok ? null : (answer.fields?.['code'] ?? answer.message);
+            }}
+            dropCoupon={() => change(() => remove('/api/cart/coupon'))}
           />
         </div>
       )}
@@ -155,10 +168,10 @@ export default function CartScreen() {
 type LineProps = {
   line: CartLine;
   setQuantity: (line: CartLine, quantity: number) => void;
-  remove: (line: CartLine) => void;
+  takeOut: (line: CartLine) => void;
 };
 
-function Line({ line, setQuantity, remove }: LineProps) {
+function Line({ line, setQuantity, takeOut }: LineProps) {
   const product = nameOf(line);
   const chosen = optionText(line.options);
   const address = `/p/${line.slug}?v=${encodeURIComponent(line.sku)}`;
@@ -216,7 +229,7 @@ function Line({ line, setQuantity, remove }: LineProps) {
           type="button"
           className="text-button"
           aria-label={t('cart.removeOne', { product })}
-          onClick={() => remove(line)}
+          onClick={() => takeOut(line)}
         >
           {t('cart.remove')}
         </button>
@@ -225,10 +238,26 @@ function Line({ line, setQuantity, remove }: LineProps) {
   );
 }
 
-type SummaryProps = { cart: Cart; choosePincode: (pincode: string) => Promise<unknown> };
+type SummaryProps = {
+  cart: Cart;
+  choosePincode: (pincode: string) => Promise<unknown>;
+  /** Answers with what is wrong, or null when the coupon is in the cart. */
+  applyCoupon: (code: string) => Promise<string | null>;
+  dropCoupon: () => Promise<unknown>;
+};
 
-function Summary({ cart, choosePincode }: SummaryProps) {
-  const { delivery, pincode } = cart;
+function Summary({ cart, choosePincode, applyCoupon, dropCoupon }: SummaryProps) {
+  const { delivery, pincode, coupon } = cart;
+  const couponArea = useRef<HTMLDivElement>(null);
+  const code = coupon?.code;
+  const lastCode = useRef(code);
+  useEffect(() => {
+    // The form and the coupon replace each other, so the keyboard continues from what is there now.
+    if (lastCode.current !== code && document.activeElement === document.body) {
+      couponArea.current?.querySelector<HTMLElement>('button, summary')?.focus();
+    }
+    lastCode.current = code;
+  }, [code]);
   const [typed, setTyped] = useState(pincode ?? '');
   const [problem, setProblem] = useState<string>();
   const [checking, setChecking] = useState(false);
@@ -286,6 +315,12 @@ function Summary({ cart, choosePincode }: SummaryProps) {
             <th scope="row">{cart.count === 1 ? t('cart.one') : t('cart.items', { count: cart.count })}</th>
             <td>{formatRupees(cart.itemsPaise)}</td>
           </tr>
+          {coupon && !coupon.problem && (
+            <tr>
+              <th scope="row">{t('coupon.row', { code: coupon.code })}</th>
+              <td>−{formatRupees(coupon.discountPaise)}</td>
+            </tr>
+          )}
           <tr>
             <th scope="row">
               {delivery.status === 'unknown'
@@ -304,11 +339,69 @@ function Summary({ cart, choosePincode }: SummaryProps) {
           </tr>
         </tbody>
       </table>
+      <div ref={couponArea}>
+        <p role="status">{coupon?.problem && couponText(coupon.problem, coupon.code)}</p>
+        {coupon ? (
+          <button type="button" className="text-button" onClick={() => void dropCoupon()}>
+            {t('coupon.takeOut')}
+          </button>
+        ) : (
+          <CouponForm send={applyCoupon} />
+        )}
+      </div>
       {delivery.status === 'served' && cart.count > 0 && (
         <p>{t('product.arrives', { min: delivery.daysMin, max: delivery.daysMax })}</p>
       )}
       <p className="soft small">{t('cart.once')}</p>
       <p className="soft small">{t('cart.noCheckout')}</p>
     </aside>
+  );
+}
+
+function CouponForm({ send }: { send: (code: string) => Promise<string | null> }) {
+  const [code, setCode] = useState('');
+  const [problem, setProblem] = useState<string>();
+  const [checking, setChecking] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+
+  async function apply() {
+    if (checking) return;
+    setChecking(true);
+    const wrong = code.trim() ? await send(code) : t('coupon.unknown');
+    setChecking(false);
+    if (!wrong) return; // The coupon now shows in place of this form.
+    setProblem(wrong);
+    form.current?.querySelector('input')?.focus();
+  }
+
+  return (
+    <details>
+      <summary>{t('coupon.have')}</summary>
+      <form
+        ref={form}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          void apply();
+        }}
+      >
+        <TextField
+          label={t('coupon.code')}
+          autoCapitalize="characters"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={30}
+          value={code}
+          error={problem}
+          onChange={(event) => {
+            setCode(event.target.value.toUpperCase());
+            setProblem(undefined);
+          }}
+        />
+        <button type="submit" className="button quiet" aria-busy={checking}>
+          {t('coupon.apply')}
+        </button>
+      </form>
+    </details>
   );
 }

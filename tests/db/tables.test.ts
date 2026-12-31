@@ -1,7 +1,8 @@
 import type { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { withDb } from '../../src/db/client.ts';
-import { findProduct, listZones } from '../../src/db/queries/catalogue.ts';
+import { findProduct } from '../../src/db/queries/catalogue.ts';
+import { listZones } from '../../src/db/queries/delivery.ts';
 import { open, ownerUrl, storeUrl } from './helpers.ts';
 
 let store: Client;
