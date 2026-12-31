@@ -1,0 +1,14 @@
+---
+import ProductEditor from '../../../components/admin/ProductEditor.tsx';
+import { openAdmin } from '../../../auth/admin-page.ts';
+import { t } from '../../../i18n/index.ts';
+import Admin from '../../../layouts/Admin.astro';
+import { settings } from '../../../server.ts';
+
+const viewer = await openAdmin(Astro, 'owner');
+if (viewer instanceof Response) return viewer;
+---
+
+<Admin title={t('editor.newTitle')} role={viewer.role}>
+  <ProductEditor client:load id={null} cloud={settings.CLOUDINARY_CLOUD ?? ''} />
+</Admin>

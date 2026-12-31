@@ -9,6 +9,7 @@ import { findProduct, listZones } from '../../db/queries/catalogue.ts';
 import { lowestCharge } from '../../domain/delivery.ts';
 import { formatRupees } from '../../domain/money.ts';
 import { optionGroups } from '../../domain/options.ts';
+import { pictureSizes, pictureUrl } from '../../domain/pictures.ts';
 import { lowestPrice } from '../../domain/price-history.ts';
 import { priceWithDelivery } from '../../domain/price.ts';
 import { stockText } from '../../domain/stock-text.ts';
@@ -24,6 +25,7 @@ const found = await withDb(settings.DB_CACHED, async (db) => {
 if (!found) return Astro.rewrite('/404');
 
 const { product, zones } = found;
+const cloud = settings.CLOUDINARY_CLOUD;
 const wanted = Astro.url.searchParams.get('v');
 const chosen = product.versions.find((version) => version.sku === wanted) ?? product.versions[0]!;
 const fromCharge = lowestCharge(zones) ?? 0;
@@ -52,7 +54,9 @@ const facts = {
   '@type': 'Product',
   name: product.name,
   description: product.description,
-  image: product.pictures.map((picture) => new URL(picture.source, settings.SITE_URL).href),
+  image: product.pictures.map(
+    (picture) => new URL(pictureUrl(picture.source, 1600, cloud), settings.SITE_URL).href,
+  ),
   offers: product.versions.map((version) => ({
     '@type': 'Offer',
     sku: version.sku,
@@ -67,7 +71,7 @@ const facts = {
 <Store
   title={product.name}
   description={product.description}
-  image={product.pictures[chosen.picture]?.source ?? ''}
+  image={product.pictures.length ? pictureUrl(product.pictures[chosen.picture]!.source, 1600, cloud) : ''}
   findable
 >
   <article class="product" data-product data-from={fromCharge}>
@@ -75,7 +79,7 @@ const facts = {
       <div class="shown">
         {product.pictures.map((picture, index) => (
           <img
-            src={picture.source}
+            {...pictureSizes(picture.source, '(max-width: 900px) 100vw, 55vw', cloud)}
             alt={picture.alt}
             width="800"
             height="1000"
@@ -95,7 +99,13 @@ const facts = {
                 data-show={index}
                 aria-pressed={index === chosen.picture ? 'true' : 'false'}
               >
-                <img src={picture.source} alt={picture.alt} width="64" height="64" />
+                <img
+                  src={pictureUrl(picture.source, 400, cloud)}
+                  alt={picture.alt}
+                  width="64"
+                  height="64"
+                  loading="lazy"
+                />
               </button>
             </li>
           ))}

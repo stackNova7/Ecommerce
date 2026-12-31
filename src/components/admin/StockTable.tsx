@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { StockRow } from '../../db/queries/catalogue.ts';
+import { optionText } from '../../domain/options.ts';
 import { formatRupees } from '../../domain/money.ts';
 import { stockState } from '../../domain/stock.ts';
 import { stockText } from '../../domain/stock-text.ts';
 import { get } from '../../client/api.ts';
 import { t } from '../../i18n/index.ts';
+import { TextField } from './fields.tsx';
 import './stock-table.css';
 
 type State = { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'ready'; rows: StockRow[] };
 
 const stateOf = (row: StockRow) => stockState(row.onHand - row.reserved, row.lowAt);
 
-export default function StockTable() {
+export default function StockTable({ canEdit }: { canEdit: boolean }) {
+  const [wanted, setWanted] = useState('');
   const [state, setState] = useState<State>({ kind: 'loading' });
 
   const load = useCallback(async () => {
@@ -40,6 +43,12 @@ export default function StockTable() {
 
   const { rows } = state;
   const count = (kind: 'few' | 'sold_out') => rows.filter((row) => stateOf(row).kind === kind).length;
+  const words = wanted.toLowerCase().split(/\s+/).filter(Boolean);
+  const fits = (row: StockRow) => {
+    const text = `${row.product} ${row.sku} ${optionText(row.options)}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  };
+  const shown = rows.filter(fits);
   const onSale = new Set(rows.filter((row) => row.status === 'live').map((row) => row.slug)).size;
 
   return (
@@ -58,12 +67,32 @@ export default function StockTable() {
           <dd>{count('sold_out')}</dd>
         </div>
       </dl>
-      <div className="stock-scroll" tabIndex={0} role="region" aria-label={t('admin.title')}>
+      <div className="stock-tools">
+        <TextField
+          type="search"
+          label={t('admin.find')}
+          value={wanted}
+          onChange={(event) => setWanted(event.target.value)}
+        />
+        {canEdit && (
+          <a className="button" href="/admin/products/new">
+            {t('admin.add')}
+          </a>
+        )}
+      </div>
+      {shown.length === 0 && <p>{t('admin.none')}</p>}
+      <div
+        className="stock-scroll"
+        hidden={shown.length === 0}
+        tabIndex={0}
+        role="region"
+        aria-label={t('admin.title')}
+      >
         <table className="stock-table numbers">
           <thead>
             <tr>
               <th scope="col">{t('admin.product')}</th>
-              <th scope="col">{t('admin.colour')}</th>
+              <th scope="col">{t('admin.version')}</th>
               <th scope="col">{t('admin.sku')}</th>
               <th scope="col" className="right">
                 {t('admin.price')}
@@ -78,12 +107,12 @@ export default function StockTable() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
+            {shown.map((row) => (
               <tr key={row.id}>
                 <th scope="row">
-                  <a href={`/p/${row.slug}?v=${row.sku}`}>{row.product}</a>
+                  {canEdit ? <a href={`/admin/products/${row.productId}`}>{row.product}</a> : row.product}
                 </th>
-                <td>{row.options['colour']}</td>
+                <td>{optionText(row.options)}</td>
                 <td>{row.sku}</td>
                 <td className="right">{formatRupees(row.pricePaise)}</td>
                 <td className="right">{row.onHand}</td>

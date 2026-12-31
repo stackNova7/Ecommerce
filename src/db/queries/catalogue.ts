@@ -133,11 +133,12 @@ export async function listStock(db: Db) {
   return db
     .select({
       id: variants.id,
+      productId: products.id,
       product: products.nameEn,
       slug: products.slug,
       status: products.status,
       sku: variants.sku,
-      options: variants.options,
+      options: sql<Options>`${variants.options}`,
       pricePaise: variants.pricePaise,
       onHand: sql<number>`coalesce(${stock.onHand}, 0)`.mapWith(Number),
       reserved: sql<number>`coalesce(${stock.reserved}, 0)`.mapWith(Number),
@@ -146,6 +147,7 @@ export async function listStock(db: Db) {
     .from(variants)
     .innerJoin(products, eq(products.id, variants.productId))
     .leftJoin(stock, eq(stock.variantId, variants.id))
+    .where(eq(variants.isActive, true))
     .orderBy(asc(products.nameEn), asc(variants.position));
 }
 

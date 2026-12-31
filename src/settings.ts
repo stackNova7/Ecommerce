@@ -6,6 +6,10 @@ export type Settings = LoginSettings & {
   DB_CACHED: { connectionString: string };
   /** Which release is running. Changes with every deployment. */
   RELEASE?: { id: string };
+  /** Photo storage. The address of the cloud is public, the secret is not. */
+  CLOUDINARY_CLOUD?: string;
+  CLOUDINARY_KEY?: string;
+  CLOUDINARY_SECRET?: string;
   /** Digits only, with 91 in front. The chat link is hidden while it is empty. */
   WHATSAPP_NUMBER?: string;
   /** Cloudflare's "are you a person" check. Off while the secret is not set. */

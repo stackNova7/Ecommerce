@@ -10,6 +10,11 @@ export function problem(
   status: ContentfulStatusCode,
   code: ErrorCode,
   values: Record<string, string | number> = {},
+  /** For a form: what is wrong with each field, by name. */
+  fields?: Record<string, string>,
 ) {
-  return c.json({ error: { code, message: t(`error.${code}` as TextKey, values) } }, status);
+  return c.json(
+    { error: { code, message: t(`error.${code}` as TextKey, values), ...(fields ? { fields } : {}) } },
+    status,
+  );
 }

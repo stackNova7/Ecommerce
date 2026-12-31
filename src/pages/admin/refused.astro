@@ -1,0 +1,28 @@
+---
+import Button from '../../components/ui/Button.astro';
+import { findViewer } from '../../auth/viewer.ts';
+import { t } from '../../i18n/index.ts';
+import Store from '../../layouts/Store.astro';
+import { settings } from '../../server.ts';
+
+const viewer = await findViewer(settings, Astro.request.headers);
+Astro.response.status = 403;
+Astro.response.headers.set('cache-control', 'private, no-store');
+---
+
+<Store title={t('admin.forbiddenTitle')}>
+  <div class="wrap page">
+    <h1>{t('admin.forbiddenTitle')}</h1>
+    <p class="soft">
+      {viewer?.role ? t('admin.ownerOnly') : t('admin.forbidden', { email: viewer?.email ?? '' })}
+    </p>
+    <Button href="/">{t('admin.back')}</Button>
+  </div>
+</Store>
+
+<style>
+  .soft {
+    margin-block: 14px 28px;
+    overflow-wrap: anywhere;
+  }
+</style>

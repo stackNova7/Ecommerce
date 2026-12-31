@@ -74,7 +74,7 @@ test('only staff can open admin', async ({ page }, info) => {
   const email = `owner-${info.project.name}-${Date.now()}@example.com`;
 
   await page.goto('/admin');
-  await expect(page).toHaveURL(/\/login\?next=\/admin/);
+  await expect(page).toHaveURL(/\/login\?next=%2Fadmin$/);
   await checkLayout(page);
   await signIn(page, email);
 
@@ -87,7 +87,9 @@ test('only staff can open admin', async ({ page }, info) => {
   await promote(email);
   await page.reload();
   await expect(page.getByRole('row', { name: /BTL-1L-SND/ })).toContainText('Only 3 left');
-  await expect(page.getByRole('row')).toHaveCount(9);
+  await page.getByLabel('Find a product').fill('bottle moss');
+  await expect(page.getByRole('row')).toHaveCount(2);
+  await expect(page.getByRole('row', { name: /BTL-1L-MSS|Moss/ })).toContainText('Sold out');
   await checkLayout(page);
 
   await makeSignInOlder(email, 13);

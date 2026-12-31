@@ -20,6 +20,19 @@
   letter-spacing: -0.04em;
   line-height: 1;
 }
+.stock-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) auto;
+  gap: 12px;
+  align-items: end;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+@media (max-width: 640px) {
+  .stock-tools {
+    grid-template-columns: 1fr;
+  }
+}
 .stock-scroll {
   overflow-x: auto;
 }

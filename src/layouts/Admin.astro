@@ -1,0 +1,71 @@
+---
+import SignOut from '../components/SignOut.astro';
+import type { StaffRole } from '../auth/viewer.ts';
+import { t, type TextKey } from '../i18n/index.ts';
+import Store from './Store.astro';
+
+type Props = { title: string; role: StaffRole | null };
+const { title, role } = Astro.props;
+const pages: [path: string, text: TextKey][] = [
+  ['/admin', 'admin.products'],
+  ...(role === 'owner' ? ([['/admin/departments', 'admin.departments']] as [string, TextKey][]) : []),
+];
+const path = Astro.url.pathname;
+const isHere = (page: string) => path === page || (page === '/admin' && path.startsWith('/admin/products'));
+---
+
+<Store title={title}>
+  <div class="wrap page">
+    <nav aria-label={t('admin.nav')}>
+      {pages.map(([page, text]) => (
+        <a href={page} aria-current={isHere(page) ? 'page' : undefined}>
+          {t(text)}
+        </a>
+      ))}
+      <SignOut />
+    </nav>
+    <h1>{title}</h1>
+    <slot />
+  </div>
+</Store>
+
+<style>
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 28px;
+    margin-bottom: 28px;
+  }
+  nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--ink-soft);
+    text-decoration: none;
+  }
+  nav a:hover,
+  nav a[aria-current] {
+    color: var(--ink);
+  }
+  nav a[aria-current] {
+    text-decoration: underline;
+    text-underline-offset: 8px;
+    text-decoration-thickness: 1px;
+  }
+  nav :global(.button) {
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    font-weight: inherit;
+  }
+  @media (min-width: 640px) {
+    nav :global(.button) {
+      margin-left: auto;
+    }
+  }
+  h1 {
+    margin-bottom: 28px;
+    font-size: clamp(30px, 3vw, 42px);
+  }
+</style>

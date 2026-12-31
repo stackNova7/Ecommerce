@@ -3,7 +3,7 @@ import { createLogin } from '../auth/login.ts';
 import { withDb } from '../db/client.ts';
 import { listZones } from '../db/queries/catalogue.ts';
 import { logError } from '../services/log.ts';
-import { admin } from './admin.ts';
+import { admin, laptopPhotos } from './admin.ts';
 import { problem } from './errors.ts';
 import { login } from './login.ts';
 import { shopper } from './shopper.ts';
@@ -15,8 +15,10 @@ api.use(async (c, next) => {
   // Changes are accepted only from our own pages, so another site cannot act for a signed-in user.
   if (!['GET', 'HEAD'].includes(c.req.method)) {
     const sameSite = c.req.header('origin') === new URL(c.req.url).origin;
-    const json = c.req.header('content-type')?.startsWith('application/json');
-    if (!sameSite || !json) return problem(c, 403, 'request');
+    // A plain form on another site cannot send these types without asking us first.
+    const type = c.req.header('content-type') ?? '';
+    const expected = type.startsWith('application/json') || type.startsWith('image/');
+    if (!sameSite || !expected) return problem(c, 403, 'request');
   }
   await next();
   if (!c.res.headers.has('cache-control')) c.header('cache-control', 'private, no-store');
@@ -38,6 +40,7 @@ api.get('/auth/callback/google', (c) =>
     : problem(c, 404, 'notFound'),
 );
 api.route('/admin', admin);
+api.route('/photos', laptopPhotos);
 
 api.all('*', (c) => problem(c, 404, 'notFoundTitle'));
 api.onError((error, c) => {

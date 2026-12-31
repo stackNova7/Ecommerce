@@ -1,7 +1,9 @@
 ---
 import type { ShopItem } from '../db/queries/shop.ts';
 import { formatRupees } from '../domain/money.ts';
+import { pictureSizes } from '../domain/pictures.ts';
 import { t } from '../i18n/index.ts';
+import { settings } from '../server.ts';
 
 type Props = { product: ShopItem; first?: boolean };
 const { product, first = false } = Astro.props;
@@ -15,7 +17,7 @@ const { product, first = false } = Astro.props;
   <span class="picture">
     {product.picture && (
       <img
-        src={product.picture.source}
+        {...pictureSizes(product.picture.source, '(max-width: 900px) 50vw, 33vw', settings.CLOUDINARY_CLOUD)}
         alt={product.picture.alt}
         width="800"
         height="1000"

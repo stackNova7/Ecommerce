@@ -1,0 +1,193 @@
+.editor {
+  display: grid;
+  gap: 44px;
+  max-width: 860px;
+}
+.editor .part {
+  display: grid;
+  gap: 18px;
+}
+.editor .part > legend,
+.editor .part > summary {
+  padding: 0 0 14px;
+  font-size: 24px;
+  font-weight: 480;
+  letter-spacing: -0.015em;
+}
+.editor .part > summary {
+  min-height: 44px;
+  cursor: pointer;
+}
+.editor .field textarea {
+  display: block;
+  width: 100%;
+  padding: 13px 15px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+  background: var(--ground);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+.editor .field textarea:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.editor [aria-invalid='true'] {
+  border-color: var(--problem);
+}
+.editor .problem {
+  color: var(--problem);
+}
+.editor .hint {
+  color: var(--ink-soft);
+}
+.editor .hint,
+.editor .field .problem {
+  margin-top: 6px;
+}
+.editor input[type='color'] {
+  padding: 6px;
+  cursor: pointer;
+}
+.editor .cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.editor .differ {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 26px;
+}
+.editor .differ legend {
+  padding: 0;
+  color: var(--ink-soft);
+}
+.editor .version {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.editor .version-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+.editor h3 {
+  font-size: 19px;
+  font-weight: 520;
+}
+.editor .button {
+  justify-self: start;
+}
+.editor .photos {
+  display: grid;
+  gap: 24px;
+}
+.editor .photos:empty {
+  display: none;
+}
+.editor .photos li {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.editor .photos img {
+  width: 120px;
+  height: 150px;
+  object-fit: cover;
+  background: var(--raised);
+}
+.editor .photo-words {
+  display: grid;
+  gap: 12px;
+}
+.editor .row-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 22px;
+}
+/* Always in reach, because the form is long on a phone. */
+.editor .save-bar {
+  position: sticky;
+  z-index: 5;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 220px) auto 1fr;
+  gap: 4px 12px;
+  align-items: end;
+  margin-inline: calc(var(--edge) * -1);
+  padding: 12px var(--edge) 14px;
+  border-top: 1px solid var(--line);
+  background: var(--ground);
+}
+.editor .save-bar p {
+  align-self: center;
+}
+@media (max-width: 640px) {
+  .editor .photos li {
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: 14px;
+  }
+  .editor .photos img {
+    width: 88px;
+    height: 110px;
+  }
+  .editor .cells {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .editor .save-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .editor .save-bar p {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+}
+
+.departments {
+  display: grid;
+  gap: 0;
+  max-width: 860px;
+}
+.departments > p {
+  max-width: 38em;
+  margin-bottom: 24px;
+}
+.departments details {
+  border-top: 1px solid var(--line);
+}
+.departments summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 60px;
+  cursor: pointer;
+  font-size: 19px;
+  list-style: none;
+}
+.departments summary::-webkit-details-marker {
+  display: none;
+}
+.departments summary:hover span:first-child {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.departments details .editor,
+.departments section > .editor {
+  padding-block: 8px 40px;
+}
+.departments > .button {
+  justify-self: start;
+  margin-top: 24px;
+}
+.departments > section {
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}

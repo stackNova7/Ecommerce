@@ -1,16 +1,21 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { emptyDraft, emptyVersion, suggestSku } from '../../src/components/admin/product-draft.ts';
 import { staffAccess, type Viewer } from '../../src/auth/viewer.ts';
 import { cleanPincode, findDelivery, lowestCharge, type Zone } from '../../src/domain/delivery.ts';
 import { safeNext } from '../../src/domain/links.ts';
-import { formatRupees } from '../../src/domain/money.ts';
+import { formatRupees, readRupees } from '../../src/domain/money.ts';
 import { optionGroups, optionText, pickVersion } from '../../src/domain/options.ts';
+import { pictureSizes, pictureUrl } from '../../src/domain/pictures.ts';
 import { pageKey } from '../../src/domain/page-key.ts';
 import { mayShowGst, priceWithDelivery } from '../../src/domain/price.ts';
 import { lowestPrice, priceChart, type PricePeriod } from '../../src/domain/price-history.ts';
+import { toSlug } from '../../src/domain/product-input.ts';
 import { activeFilters, readShopQuery, searchWords, type Detail } from '../../src/domain/shop.ts';
 import { stockState } from '../../src/domain/stock.ts';
 import { stockText } from '../../src/domain/stock-text.ts';
 import { t } from '../../src/i18n/index.ts';
+import { signFields } from '../../src/services/photos.ts';
 
 describe('money', () => {
   it.each([
@@ -23,6 +28,18 @@ describe('money', () => {
   ])('writes %i paise as %s', (paise, text) => expect(formatRupees(paise)).toBe(text));
 
   it('refuses part of a paisa', () => expect(() => formatRupees(10.5)).toThrow());
+
+  it.each([
+    ['1299', 129900],
+    ['1,299.5', 129950],
+    [' ₹ 1,00,000 ', 10000000],
+    ['0.05', 5],
+    ['', null],
+    ['abc', null],
+    ['-5', null],
+    ['1.999', null],
+    ['1e3', null],
+  ])('reads “%s” as %s paise', (text, paise) => expect(readRupees(text)).toBe(paise));
 
   it('adds delivery to the price', () => expect(priceWithDelivery(129900, 4900)).toBe(134800));
 
@@ -307,5 +324,47 @@ describe('price history', () => {
     expect(priceChart(periods([140, 200]), now)).toBeNull();
     expect(priceChart(periods([140, 100], [100, 200]), now)).toBeNull();
     expect(priceChart(periods([80, 200], [40, 200]), now)).toBeNull();
+  });
+});
+
+describe('photos', () => {
+  it('are signed the way Cloudinary checks them', async () => {
+    const text = 'public_id=a&timestamp=1315060510abcd';
+    const expected = createHash('sha256').update(text).digest('hex');
+    expect(await signFields({ timestamp: '1315060510', public_id: 'a' }, 'abcd')).toBe(expected);
+  });
+  it('come from our own files or from Cloudinary in a few sizes', () => {
+    expect(pictureUrl('/samples/lamp.webp', 800, undefined)).toBe('/samples/lamp.webp');
+    expect(pictureSizes('/samples/lamp.webp', '50vw', undefined)).toEqual({ src: '/samples/lamp.webp' });
+    expect(pictureUrl('zuno/a', 800, 'shop')).toBe(
+      'https://res.cloudinary.com/shop/image/upload/f_auto,q_auto,c_limit,w_800/zuno/a',
+    );
+    const { srcset, sizes } = pictureSizes('zuno/a', '50vw', 'shop');
+    expect(srcset).toMatch(/w_400\/zuno\/a 400w, .* 1600w$/);
+    expect(sizes).toBe('50vw');
+  });
+});
+
+describe('names for new products', () => {
+  it.each([
+    ['Steel bottle, 1 litre', 'steel-bottle-1-litre'],
+    ['  Café -- Crème!  ', 'cafe-creme'],
+    ['रसोई', 'product'],
+    ['x'.repeat(200), 'x'.repeat(80)],
+  ])('makes an address from “%s”', (name, slug) => expect(toSlug(name)).toBe(slug));
+
+  it('suggests a different SKU for each version', () => {
+    const versions = ['Blue', 'Blush', 'Red'].map((colour) => ({
+      ...emptyVersion(),
+      options: { colour },
+    }));
+    const name = 'Steel bottle, 1 litre';
+    const draft = { ...emptyDraft(), name, differ: ['colour' as const], versions };
+    expect(versions.map((version) => suggestSku(draft, version))).toEqual([
+      'STE-BOT-BLU',
+      'STE-BOT-BLU-2',
+      'STE-BOT-RED',
+    ]);
+    expect(suggestSku({ ...emptyDraft(), name: 'रसोई' }, emptyVersion())).toBe('ITEM');
   });
 });

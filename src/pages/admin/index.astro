@@ -1,53 +1,13 @@
 ---
-import SignOut from '../../components/SignOut.astro';
 import StockTable from '../../components/admin/StockTable.tsx';
-import Button from '../../components/ui/Button.astro';
-import { findViewer, staffAccess } from '../../auth/viewer.ts';
+import { openAdmin } from '../../auth/admin-page.ts';
 import { t } from '../../i18n/index.ts';
-import Store from '../../layouts/Store.astro';
-import { settings } from '../../server.ts';
+import Admin from '../../layouts/Admin.astro';
 
-const viewer = await findViewer(settings, Astro.request.headers);
-const access = staffAccess(viewer);
-if (access === 'sign_in' || access === 'sign_in_again') return Astro.redirect('/login?next=/admin');
-if (access === 'not_staff') Astro.response.status = 403;
-Astro.response.headers.set('cache-control', 'private, no-store');
+const viewer = await openAdmin(Astro, 'owner', 'packer', 'support');
+if (viewer instanceof Response) return viewer;
 ---
 
-{access === 'allowed' ? (
-  <Store title={t('admin.title')}>
-    <div class="wrap page">
-      <div class="top">
-        <h1>{t('admin.title')}</h1>
-        <SignOut />
-      </div>
-      <StockTable client:load />
-    </div>
-  </Store>
-) : (
-  <Store title={t('admin.forbiddenTitle')}>
-    <div class="wrap page">
-      <h1>{t('admin.forbiddenTitle')}</h1>
-      <p class="soft">{t('admin.forbidden', { email: viewer?.email ?? '' })}</p>
-      <Button href="/">{t('admin.back')}</Button>
-    </div>
-  </Store>
-)}
-
-<style>
-  .top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px 24px;
-    margin-bottom: 28px;
-  }
-  .top h1 {
-    font-size: clamp(30px, 3vw, 42px);
-  }
-  .soft {
-    margin-block: 14px 28px;
-    overflow-wrap: anywhere;
-  }
-</style>
+<Admin title={t('admin.title')} role={viewer.role}>
+  <StockTable client:load canEdit={viewer.role === 'owner'} />
+</Admin>

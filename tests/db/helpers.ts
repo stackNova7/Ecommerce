@@ -32,27 +32,43 @@ export const settings: Settings = {
 };
 
 const app = new Hono<ApiEnv>().route('/api', api);
-const request = (path: string, options: RequestInit, env: Partial<Settings>) =>
-  app.request(
+async function request(path: string, options: RequestInit, env: Partial<Settings>) {
+  // Cloudflare lets some work finish after the answer has gone out. Tests wait for it.
+  const later: Promise<unknown>[] = [];
+  const context = { waitUntil: (work: Promise<unknown>) => void later.push(work) };
+  const response = await app.request(
     new Request(`${site}/api${path}`, { redirect: 'manual', ...options }),
     {},
     { ...settings, ...env },
+    context as unknown as ExecutionContext,
   );
+  await Promise.all(later);
+  return response;
+}
 
-type Extra = { cookie?: string; ip?: string; origin?: string; env?: Partial<Settings>; method?: string };
+type Extra = {
+  cookie?: string;
+  ip?: string;
+  origin?: string;
+  env?: Partial<Settings>;
+  method?: string;
+  /** A photo, sent as it is instead of the JSON body. */
+  content?: Uint8Array;
+};
 
 export function send(
   path: string,
   body: unknown,
-  { cookie, ip = '10.0.0.1', origin = site, env = {}, method = 'POST' }: Extra = {},
+  { cookie, ip = '10.0.0.1', origin = site, env = {}, method = 'POST', content }: Extra = {},
 ) {
   const headers: Record<string, string> = {
-    'content-type': 'application/json',
+    'content-type': content ? 'image/jpeg' : 'application/json',
     'cf-connecting-ip': ip,
     origin,
   };
   if (cookie) headers['cookie'] = cookie;
-  return request(path, { method, headers, body: JSON.stringify(body) }, env);
+  const sent = content ? new Uint8Array(content) : JSON.stringify(body);
+  return request(path, { method, headers, body: sent }, env);
 }
 
 export const read = (path: string, cookie?: string, env: Partial<Settings> = {}) =>

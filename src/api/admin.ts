@@ -1,9 +1,25 @@
-import { Hono } from 'hono';
+import { eq } from 'drizzle-orm';
+import { Hono, type Context } from 'hono';
 import { defineMiddleware } from 'hono/handler';
+import { z } from 'zod';
 import { findViewer, staffAccess, type StaffRole } from '../auth/viewer.ts';
 import { withDb } from '../db/client.ts';
 import { listStock } from '../db/queries/catalogue.ts';
+import {
+  readDepartments,
+  readProduct,
+  saveDepartment,
+  saveProduct,
+  type SaveResult,
+} from '../db/queries/products.ts';
+import { devPhotos } from '../db/schema.ts';
+import { checkDetails, DepartmentInput, fieldProblems, ProductInput } from '../domain/product-input.ts';
+import { t } from '../i18n/index.ts';
+import { logError } from '../services/log.ts';
+import { pictureType, planUpload } from '../services/photos.ts';
+import { sendStockAlerts } from '../services/stock-alerts.ts';
 import { problem } from './errors.ts';
+import { body } from './input.ts';
 import type { ApiEnv } from './types.ts';
 
 /** Every admin route names the roles that may use it. The page hiding a button is not enough. */
@@ -20,7 +36,131 @@ export const staffOnly = (...roles: StaffRole[]) =>
   });
 
 export const admin = new Hono<ApiEnv>();
+const owner = staffOnly('owner');
+const id = (c: Context) => z.uuid().safeParse(c.req.param('id')).data ?? null;
 
 admin.get('/stock', staffOnly('owner', 'packer', 'support'), async (c) =>
   c.json({ items: await withDb(c.env.DB, listStock) }),
 );
+
+/* Products */
+
+admin.get('/products/:id', owner, async (c) => {
+  const wanted = id(c);
+  const product = wanted && (await withDb(c.env.DB, (db) => readProduct(db, wanted)));
+  return product ? c.json({ product }) : problem(c, 404, 'notFound');
+});
+
+const save = async (c: Context<ApiEnv>, existing?: { id: string; changedAt: string }, sent?: unknown) => {
+  const input = ProductInput.safeParse(sent);
+  if (!input.success) return problem(c, 400, 'fields', {}, fieldProblems(input.error));
+  const product = input.data;
+
+  const result = await withDb(
+    c.env.DB,
+    async (db): Promise<SaveResult | { kind: 'fields'; fields: Record<string, string> }> => {
+      const department = (await readDepartments(db)).find((item) => item.id === product.departmentId);
+      if (!department) return { kind: 'fields', fields: fieldOf('departmentId', 'input.department') };
+      const { kept, problems } = checkDetails(product.attributes, department.details);
+      if (Object.keys(problems).length) return { kind: 'fields', fields: problems };
+      return saveProduct(db, { ...product, attributes: kept }, c.var.viewer.id, existing);
+    },
+  );
+
+  switch (result.kind) {
+    case 'saved':
+      c.executionCtx.waitUntil(alertNow(c.env));
+      return c.json({ id: result.id, slug: result.slug });
+    case 'missing':
+      return problem(c, 404, 'notFound');
+    case 'changed':
+      return problem(c, 409, 'changed');
+    case 'fields':
+      return problem(c, 400, 'fields', {}, result.fields);
+    default: {
+      const text = result.kind === 'sku_taken' ? 'input.skuTaken' : 'input.belowReserved';
+      const field = result.kind === 'sku_taken' ? 'sku' : 'onHand';
+      const fields: Record<string, string> = {};
+      product.versions.forEach((version, index) => {
+        if (result.skus.includes(version.sku))
+          Object.assign(fields, fieldOf(`versions.${index}.${field}`, text));
+      });
+      return problem(c, 409, 'fields', {}, fields);
+    }
+  }
+};
+
+admin.post('/products', owner, async (c) => save(c, undefined, await body(c)));
+
+const Change = z.object({ changedAt: z.string(), product: z.unknown() });
+admin.put('/products/:id', owner, async (c) => {
+  const input = Change.safeParse(await body(c));
+  const wanted = id(c);
+  if (!wanted) return problem(c, 404, 'notFound');
+  if (!input.success) return problem(c, 400, 'request');
+  return save(c, { id: wanted, changedAt: input.data.changedAt }, input.data.product);
+});
+
+/** People waiting for a version hear at once. The timed job sends the rest. */
+async function alertNow(env: ApiEnv['Bindings']) {
+  try {
+    await withDb(env.DB, (db) => sendStockAlerts(db, env));
+  } catch (error) {
+    logError('Stock alerts failed', error);
+  }
+}
+
+/* Departments */
+
+admin.get('/departments', owner, async (c) =>
+  c.json({ departments: await withDb(c.env.DB, readDepartments) }),
+);
+
+const storeDepartment = async (c: Context<ApiEnv>, wanted?: string) => {
+  const input = DepartmentInput.safeParse(await body(c));
+  if (!input.success) return problem(c, 400, 'fields', {}, fieldProblems(input.error));
+  const saved = await withDb(c.env.DB, (db) => saveDepartment(db, input.data, wanted));
+  return saved ? c.json({ id: saved }) : problem(c, 404, 'notFound');
+};
+admin.post('/departments', owner, (c) => storeDepartment(c));
+admin.put('/departments/:id', owner, async (c) => {
+  const wanted = id(c);
+  return wanted ? storeDepartment(c, wanted) : problem(c, 404, 'notFound');
+});
+
+/* Photos */
+
+admin.post('/photos', owner, async (c) => {
+  const plan = await planUpload(c.env);
+  return plan ? c.json(plan) : problem(c, 503, 'photosOff');
+});
+
+const largestPhoto = 8_000_000;
+
+/** On the laptop there is no Cloudinary, so the photo is kept in the database. */
+admin.post('/photos/laptop', owner, async (c) => {
+  if (c.env.APP_ENV !== 'local') return problem(c, 404, 'notFound');
+  const content = new Uint8Array(await c.req.arrayBuffer());
+  const type = content.length <= largestPhoto ? pictureType(content) : null;
+  if (!type) return problem(c, 400, 'photo');
+  const [photo] = await withDb(c.env.DB, (db) =>
+    db.insert(devPhotos).values({ type, content }).returning({ id: devPhotos.id }),
+  );
+  return c.json({ source: `/api/photos/${photo!.id}` });
+});
+
+export const laptopPhotos = new Hono<ApiEnv>().get('/:id', async (c) => {
+  const wanted = c.env.APP_ENV === 'local' ? id(c) : null;
+  const [photo] = wanted
+    ? await withDb(c.env.DB, (db) => db.select().from(devPhotos).where(eq(devPhotos.id, wanted)))
+    : [];
+  if (!photo) return problem(c, 404, 'notFound');
+  return c.body(new Uint8Array(photo.content), 200, {
+    'content-type': photo.type,
+    'cache-control': 'public, max-age=31536000, immutable',
+  });
+});
+
+const fieldOf = (name: string, text: 'input.department' | 'input.skuTaken' | 'input.belowReserved') => ({
+  [name]: t(text),
+});

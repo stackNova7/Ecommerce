@@ -24,6 +24,8 @@ export default defineConfig(({ mode }) => {
         SITE_URL: bindings.text(process.env.SITE_URL ?? 'http://localhost:4321'),
         TURNSTILE_SITE_KEY: bindings.text(process.env.TURNSTILE_SITE_KEY ?? ''),
         WHATSAPP_NUMBER: bindings.text(process.env.WHATSAPP_NUMBER ?? ''),
+        CLOUDINARY_CLOUD: bindings.text(process.env.CLOUDINARY_CLOUD ?? ''),
+        CLOUDINARY_KEY: bindings.text(process.env.CLOUDINARY_KEY ?? ''),
         GOOGLE_CLIENT_ID: bindings.text(process.env.GOOGLE_CLIENT_ID ?? ''),
         RELEASE: bindings.versionMetadata(),
         // Remembers reads for 60 seconds. Catalogue pages only.
@@ -44,6 +46,7 @@ export default defineConfig(({ mode }) => {
               BREVO_API_KEY: bindings.secret(),
               EMAIL_FROM: bindings.secret(),
               TURNSTILE_SECRET: bindings.secret(),
+              ...(process.env.CLOUDINARY_CLOUD ? { CLOUDINARY_SECRET: bindings.secret() } : {}),
               ...(process.env.GOOGLE_CLIENT_ID ? { GOOGLE_CLIENT_SECRET: bindings.secret() } : {}),
               ...(copy === 'test' ? { TEST_EMAILS: bindings.secret() } : {}),
             }),
