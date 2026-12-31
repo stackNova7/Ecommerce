@@ -2,7 +2,7 @@ import type { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { withDb } from '../../src/db/client.ts';
 import { findProduct } from '../../src/db/queries/catalogue.ts';
-import { listZones } from '../../src/db/queries/delivery.ts';
+import { readDelivery } from '../../src/db/queries/delivery.ts';
 import { open, ownerUrl, storeUrl } from './helpers.ts';
 
 let store: Client;
@@ -128,7 +128,7 @@ describe('catalogue', () => {
   });
 
   it('reads delivery areas', async () => {
-    expect((await withStore(listZones)).map((zone) => [zone.prefixes, zone.chargePaise])).toEqual([
+    expect((await withStore(readDelivery)).zones.map((zone) => [zone.prefixes, zone.chargePaise])).toEqual([
       [['56'], 4900],
       [['57', '58', '59'], 6900],
     ]);

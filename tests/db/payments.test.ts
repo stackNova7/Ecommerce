@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { connect } from '../../scripts/database.ts';
 import { makeStaff } from '../../scripts/people.ts';
-import type { OrderView } from '../../src/services/payments.ts';
-import { sign } from '../../src/services/razorpay.ts';
+import type { OrderView } from '../../src/services/order-page.ts';
+import { sign } from '../../src/services/signature.ts';
 import { connectRazorpay, errorOf, ownerUrl, site } from './helpers.ts';
 import {
   age,

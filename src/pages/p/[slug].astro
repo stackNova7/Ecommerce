@@ -7,7 +7,8 @@ import StockAlert from '../../components/StockAlert.astro';
 import WhatsApp from '../../components/WhatsApp.astro';
 import { withDb } from '../../db/client.ts';
 import { findProduct } from '../../db/queries/catalogue.ts';
-import { listZones } from '../../db/queries/delivery.ts';
+import { readDelivery } from '../../db/queries/delivery.ts';
+import { cashFor, cashText } from '../../domain/cash.ts';
 import { lowestCharge } from '../../domain/delivery.ts';
 import { formatRupees } from '../../domain/money.ts';
 import { optionGroups } from '../../domain/options.ts';
@@ -22,16 +23,22 @@ import { settings } from '../../server.ts';
 const slug = Astro.params.slug ?? '';
 const found = await withDb(settings.DB_CACHED, async (db) => {
   const product = await findProduct(db, slug);
-  return product && { product, zones: await listZones(db) };
+  return product && { product, ...(await readDelivery(db)) };
 });
 if (!found) return Astro.rewrite('/404');
 
-const { product, zones } = found;
+const { product, zones, cash } = found;
 const cloud = settings.CLOUDINARY_CLOUD;
 const wanted = Astro.url.searchParams.get('v');
 const chosen = product.versions.find((version) => version.sku === wanted) ?? product.versions[0]!;
 const fromCharge = lowestCharge(zones) ?? 0;
 const groups = optionGroups(product.versions);
+const cashNote = cashText(
+  cashFor(cash, {
+    totalPaise: priceWithDelivery(chosen.pricePaise, fromCharge),
+    delivery: { status: 'unknown', fromPaise: fromCharge },
+  }),
+);
 
 /** What the page needs to switch to another version without asking the server. */
 const versions = product.versions.map((version) => {
@@ -192,6 +199,9 @@ const facts = {
       <PincodeForm />
 
       <ul class="soft small facts">
+        <li data-cash={JSON.stringify(cash)} hidden={!cashNote}>
+          {cashNote}
+        </li>
         <li>{t('product.origin', { country: product.countryOfOrigin })}</li>
         {product.isReturnable && <li>{t('product.returns')}</li>}
       </ul>
@@ -211,6 +221,7 @@ const facts = {
 
 <script>
   import { onDelivery } from '../../client/delivery.ts';
+  import { cashFor, cashText, type CashRule } from '../../domain/cash.ts';
   import type { DeliveryAnswer } from '../../domain/delivery.ts';
   import { formatRupees } from '../../domain/money.ts';
   import { optionNames, pickVersion } from '../../domain/options.ts';
@@ -221,10 +232,24 @@ const facts = {
   const part = (name: string) => product.querySelector<HTMLElement>(`[data-${name}]`)!;
   const table = product.querySelector('table')!;
   let delivery: DeliveryAnswer | null = null;
+  const cashRule = JSON.parse(part('cash').dataset['cash']!) as CashRule;
+
+  function showCash(price: number) {
+    const from = Number(product.dataset['from']);
+    const served = delivery?.status === 'served' ? delivery.zone : null;
+    const offer = cashFor(cashRule, {
+      totalPaise: priceWithDelivery(price, served?.chargePaise ?? from),
+      delivery: served ? { status: 'served', ...served } : { status: 'unknown', fromPaise: from },
+    });
+    const text = delivery?.status === 'not_served' ? null : cashText(offer);
+    part('cash').hidden = !text;
+    part('cash').textContent = text ?? '';
+  }
 
   function showPrice() {
     const price = Number(table.dataset['price']);
     part('item').textContent = formatRupees(price);
+    showCash(price);
     if (delivery?.status === 'served') {
       const { zone, pincode } = delivery;
       part('delivery-label').textContent = t('product.delivery', { pincode });

@@ -3,6 +3,7 @@ import { get, post, put, remove, type Answer } from '../../client/api.ts';
 import { setCartCount, type CartAnswer } from '../../client/cart.ts';
 import { rememberPincode, savedPincode } from '../../client/delivery.ts';
 import type { Cart, CartLine } from '../../domain/cart.ts';
+import { cashText, type CashOffer } from '../../domain/cash.ts';
 import { couponText } from '../../domain/coupon.ts';
 import { cleanPincode } from '../../domain/delivery.ts';
 import { formatRupees } from '../../domain/money.ts';
@@ -17,15 +18,17 @@ type Note = { text: string; bad?: boolean; undo?: CartLine };
 /** `canPay` is false until the owner has set up payments. */
 export default function CartScreen({ canPay }: { canPay: boolean }) {
   const [cart, setCart] = useState<Cart | null>(null);
+  const [cash, setCash] = useState<CashOffer | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [busy, setBusy] = useState(false);
   const noteRef = useRef<HTMLDivElement>(null);
   // One change at a time, in the order they were made, so the last answer is always the right one.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  function show(next: Cart) {
-    setCart(next);
-    setCartCount(next.count);
+  function show(next: CartAnswer) {
+    setCart(next.cart);
+    setCash(next.cash);
+    setCartCount(next.cart.count);
   }
 
   /** `quiet` leaves the message to the form that asked. */
@@ -36,11 +39,11 @@ export default function CartScreen({ canPay }: { canPay: boolean }) {
     const work = queue.current.then(async () => {
       setBusy(true);
       const answer = await send();
-      if (answer.ok) show(answer.data.cart);
+      if (answer.ok) show(answer.data);
       else if (!quiet(answer)) {
         // The screen may show what the shopper chose, so the real cart is read again.
         const real = await get<CartAnswer>('/api/cart');
-        if (real.ok) show(real.data.cart);
+        if (real.ok) show(real.data);
         setNote({ text: answer.message, bad: true });
       }
       setBusy(false);
@@ -142,6 +145,7 @@ export default function CartScreen({ canPay }: { canPay: boolean }) {
           </div>
           <Summary
             cart={cart}
+            cash={cash}
             canPay={canPay}
             choosePincode={(pincode) =>
               change(() => put('/api/cart/pincode', { pincode })).then((answer) => {
@@ -238,6 +242,7 @@ function Line({ line, setQuantity, takeOut }: LineProps) {
 
 type SummaryProps = {
   cart: Cart;
+  cash: CashOffer | null;
   canPay: boolean;
   choosePincode: (pincode: string) => Promise<unknown>;
   /** Answers with what is wrong, or null when the coupon is in the cart. */
@@ -245,7 +250,7 @@ type SummaryProps = {
   dropCoupon: () => Promise<unknown>;
 };
 
-function Summary({ cart, canPay, choosePincode, applyCoupon, dropCoupon }: SummaryProps) {
+function Summary({ cart, cash, canPay, choosePincode, applyCoupon, dropCoupon }: SummaryProps) {
   const { delivery, pincode, coupon } = cart;
   const couponArea = useRef<HTMLDivElement>(null);
   const code = coupon?.code;
@@ -321,7 +326,9 @@ function Summary({ cart, canPay, choosePincode, applyCoupon, dropCoupon }: Summa
       {delivery.status === 'served' && cart.count > 0 && (
         <p>{t('product.arrives', { min: delivery.daysMin, max: delivery.daysMax })}</p>
       )}
-      <p className="soft small">{t('cart.once')}</p>
+      <p className="soft small">
+        {t('cart.once')} {canPay && cash && cart.count > 0 && cashText(cash)}
+      </p>
       {!canPay ? (
         <p className="soft small">{t('error.checkoutClosed')}</p>
       ) : (

@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { withDb } from '../db/client.ts';
-import { readZones, removeZone, saveRule, saveZone } from '../db/queries/delivery.ts';
-import { DeliveryRule, ZoneInput } from '../domain/delivery-input.ts';
+import { readZones, removeZone, saveCashRule, saveRule, saveZone } from '../db/queries/delivery.ts';
+import { CashInput, DeliveryRule, ZoneInput } from '../domain/delivery-input.ts';
 import { fieldProblems } from '../domain/fields.ts';
 import { t } from '../i18n/index.ts';
 import { staffOnly } from './admin.ts';
@@ -18,6 +18,13 @@ adminDelivery.put('/delivery', owner, async (c) => {
   const input = DeliveryRule.safeParse(await body(c));
   if (!input.success) return problem(c, 400, 'request');
   await withDb(c.env.DB, (db) => saveRule(db, input.data));
+  return c.json({ saved: true });
+});
+
+adminDelivery.put('/delivery/cash', owner, async (c) => {
+  const input = CashInput.safeParse(await body(c));
+  if (!input.success) return problem(c, 400, 'fields', {}, fieldProblems(input.error));
+  await withDb(c.env.DB, (db) => saveCashRule(db, input.data));
   return c.json({ saved: true });
 });
 

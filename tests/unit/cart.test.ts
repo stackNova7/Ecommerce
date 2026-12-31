@@ -34,7 +34,13 @@ describe('a cart', () => {
     expect(cart.itemsPaise).toBe(55050);
     expect(cart.totalPaise).toBe(59950);
     expect(cart.count).toBe(4);
-    expect(cart.delivery).toEqual({ status: 'served', chargePaise: 4900, daysMin: 2, daysMax: 3 });
+    expect(cart.delivery).toEqual({
+      status: 'served',
+      chargePaise: 4900,
+      daysMin: 2,
+      daysMax: 3,
+      cashAllowed: true,
+    });
   });
   it('shows the lowest charge until a pincode is known', () => {
     const cart = workOutCart([item()], null, [far, near]);

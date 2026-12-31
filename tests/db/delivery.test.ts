@@ -81,7 +81,10 @@ describe('delivery areas', () => {
     };
     expect((await total())[0]).toBe(89900 + 4900);
     const { id } = (await (await add(zone({ chargePaise: 0 }))).json()) as { id: string };
-    expect(await total()).toEqual([89900, { status: 'served', chargePaise: 0, daysMin: 1, daysMax: 1 }]);
+    expect(await total()).toEqual([
+      89900,
+      { status: 'served', chargePaise: 0, daysMin: 1, daysMax: 1, cashAllowed: false },
+    ]);
     await change(id, zone({ isActive: false }));
     expect(await total()).toEqual([89900, { status: 'not_served' }]);
   });

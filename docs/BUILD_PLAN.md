@@ -40,10 +40,10 @@ Work can start with the defaults. They are settings, so changing one later does 
 |---|---|
 | Home state (delivery stays inside it until GST registration) | Karnataka, from the sample pincodes |
 | Delivery charge | ₹49 near, ₹69 for the rest of the state, once per order |
-| Cash on delivery | On, ₹30 extra, orders up to ₹10,000 |
+| Cash on delivery | On, ₹30 extra, orders up to ₹10,000 before that charge. The owner changes it in admin, under Delivery |
 | Return window | 7 days after delivery |
 | Refund due date | Sent within 2 working days after the returned item passes its check. The bank may take 5 to 7 more |
-| Unconfirmed cash orders | Cancelled after 48 hours |
+| Unconfirmed cash orders | One reminder half way, cancelled after 48 hours. Changed in the same place |
 | Low-stock warning | 5 pieces |
 
 ## 3. How the parts fit
@@ -148,7 +148,7 @@ Money is a whole number of paise. Times are stored in UTC and shown in Indian ti
 | wishlist_items | user, product |
 | carts, cart_items | user or browser token (stored hashed), pincode, coupon; variant, quantity |
 | coupons, coupon_uses | code, type, value, minimum, cap, dates, limits; order, user |
-| orders | number, customer or browser token, email, status, item total, discount, delivery, total, address copy, request key (unique), Razorpay order id (unique), pay by, next check. Payment method and cash fee come with cash on delivery |
+| orders | number, customer or browser token, email, status, payment method, item total, discount, delivery, cash fee, total, address copy, request key (unique), Razorpay order id (unique), pay by, confirm by, reminder, next check |
 | order_items | order, variant, name, options, price, discount share, tax rate and HSN copy, quantity. An unpaid or unsent order's pieces are the ones that count as reserved in stock |
 | order_events | order, new status, why, who, when |
 
@@ -198,6 +198,7 @@ Online:  awaiting payment → confirmed → packed → shipped → delivered
 
 Cash:    awaiting confirmation → confirmed → packed → shipped → delivered
               └→ cancelled                                 └→ came back undelivered
+         paid online before it is packed: goes on as an online order
 
 Before "shipped", any order can be cancelled.
 
@@ -223,6 +224,18 @@ One shopper has one unpaid order at a time. Placing another closes the first and
 
 **On a laptop** the store talks to its own stand-in for Razorpay (`src/api/laptop-razorpay.ts`), with the same addresses, fields and signatures. It answers only in the laptop copy and only while no Razorpay keys are set. Test keys work only on the laptop and the test site, live keys only on the live site. With the wrong kind, checkout stays closed.
 
+### Placing a cash order
+
+1. The shopper chooses cash at checkout and sees the extra charge in the total. It is offered only where the owner allows it, and only up to the limit.
+2. The order keeps its pieces, leaves the cart and waits for a confirmation. An email with a link goes out at once.
+3. The link opens the order page without signing in. Opening it changes nothing, because mail programs open links by themselves. There the shopper confirms, or pays online without the extra charge.
+4. Only the link can confirm. The browser that ordered can pay online or ask for the email again, three times at most.
+5. Without an answer there is one reminder half way, and then the order is cancelled and its pieces are free.
+
+The key in the link is worked out from the order and the store's secret (`src/services/order-link.ts`), so it is not stored. It works for 30 days. The page moves it from the address into a cookie, so nobody passes it on by sharing the page. The email leaves out the name and address, because whoever ordered may have typed somebody else's email.
+
+Cash orders keep pieces for days, so one person can have three waiting, and one internet address can place ten in an hour.
+
 ### When things go wrong
 
 | Problem | What the store does |
@@ -237,6 +250,10 @@ One shopper has one unpaid order at a time. Placing another closes the first and
 | Razorpay does not answer when an order is due to close | The pieces are kept for up to 15 minutes more, then the order closes |
 | Razorpay's window goes away without telling the page | The page notices and opens the order, where it can be paid |
 | Paid amount does not match | The order is held and the owner is alerted |
+| The confirmation email cannot be sent | It is tried 8 times over a day. The shopper can ask for it again or pay online |
+| Nobody confirms a cash order | One reminder, then it is cancelled and its pieces and coupon are given back |
+| A cash order is paid online after it was confirmed | It becomes a paid order without the cash charge, so the courier asks for nothing |
+| A cash order is paid online after it was cancelled | As for any late payment: confirmed if the pieces are there, otherwise paid back |
 | Refund fails at Razorpay | It returns to the owner's queue with its due date unchanged |
 | Razorpay switches off notifications after 24 hours of failures | The 5-minute job still confirms orders, and the owner gets an email |
 
@@ -251,8 +268,8 @@ Work that must not be lost, such as an email or a refund, is saved in the jobs t
 
 | When | Job |
 |---|---|
-| Every minute | Ask Razorpay about each unpaid order 5 minutes after it was placed, then every 5 minutes, then when its time is up; free the pieces of unpaid ones; run waiting jobs |
-| Every hour | Cash-order reminders, refunds near their due date, complaints near their deadline |
+| Every minute | Ask Razorpay about each unpaid order 5 minutes after it was placed, then every 5 minutes, then when its time is up; the same for cash orders someone tried to pay online; remind of and cancel unconfirmed cash orders; free the pieces of closed orders; run waiting jobs |
+| Every hour | Refunds near their due date, complaints near their deadline |
 | Every night | Close old carts, delete unpaid orders after 90 days, delete expired codes and UPI IDs, low-stock email, compare the day's payments with Razorpay |
 
 The free plan allows 5 timers per account. This uses 2, and the code decides what is due.
@@ -268,7 +285,7 @@ The free plan allows 5 timers per account. This uses 2, and the code decides wha
 | Login | send code, check code, Google, log out | Everyone, rate limited |
 | Checkout | quote, place order, payment result | Everyone, Turnstile |
 | Razorpay | notifications | Razorpay, by signature |
-| Orders | list, read, cancel, start return, confirm cash order, invoice | Owner of the order, or a guest with an emailed code |
+| Orders | list, read, cancel, start return, confirm cash order, pay it online instead, send its email again, invoice | Owner of the order, or a guest with an emailed code or link |
 | Account | addresses, wishlist, export data, delete account | User |
 | Complaints | create, read | Customer |
 | Admin | products, stock, orders, packing photos, shipments, returns, refunds, coupons, delivery zones, customers, reports, staff, settings, log | Staff, by role |
@@ -313,7 +330,7 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 - [x] Delivery zones by pincode with an admin screen, home-state limit, saved addresses
 - [x] Coupons
 - [x] Checkout, Razorpay test payments, notifications, unpaid-order check
-- [ ] Cash on delivery with an email link to confirm or switch to UPI
+- [x] Cash on delivery with an email link to confirm or switch to UPI
 - [ ] Order confirmation email and invoice page
 
 **Done when:** every row in "When things go wrong" has a passing test, except refund failure, which belongs to stage 4.
@@ -372,7 +389,7 @@ Rule and database tests run on every push. Browser tests run at the end of each 
 - Login codes are stored hashed, last 5 minutes and allow 3 tries
 - Rate limits on login, coupons, checkout and order lookup. Cloudflare's free rate counter is approximate, so login codes also have an exact limit in the database
 - Staff must log in again after 12 hours, and before a refund or a role change
-- Guests open an order with an emailed code, never with the order number alone
+- Guests open an order with an emailed code or the link in its email, never with the order number alone
 - Packing photos are private and open through short-lived links
 - Secret keys are typed by the owner directly into Cloudflare. They never go into code, chat or GitHub
 

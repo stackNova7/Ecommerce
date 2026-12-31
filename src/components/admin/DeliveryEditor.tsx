@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { get, post, put, remove } from '../../client/api.ts';
 import type { EditorZone } from '../../db/queries/delivery.ts';
+import type { CashRule } from '../../domain/cash.ts';
 import { cleanPincode, findDelivery } from '../../domain/delivery.ts';
 import { readPrefixes, ZoneInput, type DeliveryRule } from '../../domain/delivery-input.ts';
 import { fieldProblems } from '../../domain/fields.ts';
@@ -8,9 +9,10 @@ import { formatRupees, readRupees } from '../../domain/money.ts';
 import { isInside, stateNames, statesOf, type State } from '../../domain/states.ts';
 import { t } from '../../i18n/index.ts';
 import { SelectField, showProblems, TextArea, TextField } from '../ui/fields.tsx';
+import { CashForm } from './CashForm.tsx';
 import './editor.css';
 
-type Delivery = { zones: EditorZone[]; rule: DeliveryRule };
+type Delivery = { zones: EditorZone[]; rule: DeliveryRule; cash: CashRule };
 
 export default function DeliveryEditor() {
   const [delivery, setDelivery] = useState<Delivery | null>(null);
@@ -25,7 +27,7 @@ export default function DeliveryEditor() {
   useEffect(() => void load(), []);
 
   if (!delivery) return <p role="status">{message || t('delivery.loading')}</p>;
-  const { zones, rule } = delivery;
+  const { zones, rule, cash } = delivery;
   return (
     <div className="entries">
       <p className="soft">{t('delivery.lead')}</p>
@@ -63,6 +65,7 @@ export default function DeliveryEditor() {
         </button>
       )}
       <PincodeCheck delivery={delivery} />
+      <CashForm rule={cash} done={load} />
       <RuleForm rule={rule} done={load} />
     </div>
   );
@@ -239,7 +242,7 @@ function ZoneForm({ zone, rule, done }: FormProps) {
 }
 
 /** Answers "what does someone in 560001 pay?" with the same rule the shop uses. */
-function PincodeCheck({ delivery: { zones, rule } }: { delivery: Delivery }) {
+function PincodeCheck({ delivery: { zones, rule, cash } }: { delivery: Delivery }) {
   const [typed, setTyped] = useState('');
   const pincode = cleanPincode(typed);
   let text = t('delivery.checkHint');
@@ -252,12 +255,12 @@ function PincodeCheck({ delivery: { zones, rule } }: { delivery: Delivery }) {
     const zone = answer.status === 'served' ? inside.find((item) => item === answer.zone)! : null;
     const place = statesOf(pincode).join(', ') || t('delivery.unknownState');
     text = zone
-      ? t('delivery.checkServed', {
+      ? `${t('delivery.checkServed', {
           pincode,
           place,
           zone: zone.name,
           charge: zone.chargePaise ? formatRupees(zone.chargePaise) : t('delivery.free'),
-        })
+        })} ${t(cash.isOn && zone.cashAllowed ? 'delivery.checkCash' : 'delivery.checkNoCash')}`
       : t('delivery.checkNot', { pincode, place });
   }
   return (

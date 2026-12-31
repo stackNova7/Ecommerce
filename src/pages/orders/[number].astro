@@ -1,29 +1,44 @@
 ---
 import OrderScreen from '../../components/checkout/OrderScreen.tsx';
-import { pageVisitor } from '../../api/visitor.ts';
+import { linkCookie, linkFrom, pageVisitor } from '../../api/visitor.ts';
 import { withDb } from '../../db/client.ts';
 import { t } from '../../i18n/index.ts';
 import Store from '../../layouts/Store.astro';
 import { settings } from '../../server.ts';
-import { openOrder } from '../../services/payments.ts';
+import { openOrder } from '../../services/order-page.ts';
 
 const number = Astro.params.number!;
+Astro.response.headers.set('cache-control', 'private, no-store');
+// The link from the email. Opening it changes nothing, because mail programs open links to check them.
+const key = Astro.url.searchParams.get('key');
+if (key) {
+  if (/^[0-9a-f]{64}$/.test(key)) {
+    const link = linkCookie.write({ number, key });
+    Astro.cookies.set(linkCookie.name, link, linkCookie.settings(settings.SITE_URL));
+  }
+  return Astro.redirect(Astro.url.pathname);
+}
 const { visitor, order } = await withDb(settings.DB, async (db) => {
-  const visitor = await pageVisitor(db, settings, Astro.request.headers);
-  return { visitor, order: await openOrder(db, settings, visitor, number) };
+  const { headers } = Astro.request;
+  const asker = { visitor: await pageVisitor(db, settings, headers), link: linkFrom(headers) };
+  return { ...asker, order: await openOrder(db, settings, asker, number) };
 });
 if (!order) {
   // The number alone opens nothing. Signing in with the email of the order does.
   if (visitor && 'userId' in visitor) return Astro.rewrite('/404');
   return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
 }
-Astro.response.headers.set('cache-control', 'private, no-store');
 ---
 
 <Store title={t('order.title', { number })}>
   <div class="wrap page">
     <h1>{t('order.title', { number })}</h1>
-    <OrderScreen client:only="react" first={order} ended={Astro.url.searchParams.get('window')}>
+    <OrderScreen
+      client:only="react"
+      first={order}
+      ended={Astro.url.searchParams.get('window')}
+      isLaptop={settings.APP_ENV === 'local'}
+    >
       <p slot="fallback" class="soft">
         {t('order.loading')}
       </p>

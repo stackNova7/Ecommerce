@@ -5,6 +5,7 @@ import { viewerFrom, type Viewer } from '../auth/viewer.ts';
 import type { Db } from '../db/client.ts';
 import { guestCartDays, mergeCart, type Holder } from '../db/queries/cart.ts';
 import type { Visitor } from '../db/queries/orders.ts';
+import type { OrderLink } from '../services/order-link.ts';
 import type { Settings } from '../settings.ts';
 import type { ApiEnv } from './types.ts';
 
@@ -40,6 +41,29 @@ export async function pageVisitor(db: Db, settings: Settings, headers: Headers):
   if (viewer) return { userId: viewer.id, email: viewer.email };
   const token = parse(headers.get('cookie') ?? '', cookie)[cookie];
   return isToken(token) ? { tokenHash: await hash(token) } : null;
+}
+
+/**
+ * The page behind the link in an email notes the order here and leaves the key out of its address,
+ * so nobody passes the key on by sharing the page.
+ */
+export const linkCookie = {
+  name: 'zuno.order',
+  write: ({ number, key }: OrderLink) => `${number}.${key}`,
+  settings: (siteUrl: string) =>
+    ({
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: siteUrl.startsWith('https:'),
+      maxAge: 86_400,
+    }) as const,
+};
+export function linkFrom(headers: Headers): OrderLink | null {
+  const [number, key] = (parse(headers.get('cookie') ?? '', linkCookie.name)[linkCookie.name] ?? '').split(
+    '.',
+  );
+  return number && key ? { number, key } : null;
 }
 
 function remember(c: Context<ApiEnv>, token: string) {

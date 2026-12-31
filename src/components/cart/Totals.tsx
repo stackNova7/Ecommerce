@@ -8,10 +8,12 @@ type Props = {
   itemsPaise: number;
   coupon: { code: string; discountPaise: number } | null;
   delivery: { label: string; text: string };
+  /** The charge for paying in cash, when that was chosen. */
+  cashFeePaise?: number;
   total: { label: string; paise: number };
 };
 
-export function Totals({ count, itemsPaise, coupon, delivery, total }: Props) {
+export function Totals({ count, itemsPaise, coupon, delivery, cashFeePaise = 0, total }: Props) {
   return (
     <table className="totals numbers">
       <caption className="only-readers">{t('cart.summary')}</caption>
@@ -30,6 +32,12 @@ export function Totals({ count, itemsPaise, coupon, delivery, total }: Props) {
           <th scope="row">{delivery.label}</th>
           <td>{delivery.text}</td>
         </tr>
+        {cashFeePaise > 0 && (
+          <tr>
+            <th scope="row">{t('cash.row')}</th>
+            <td>{formatRupees(cashFeePaise)}</td>
+          </tr>
+        )}
         <tr className="sum">
           <th scope="row">{total.label}</th>
           <td>{formatRupees(total.paise)}</td>
@@ -39,7 +47,7 @@ export function Totals({ count, itemsPaise, coupon, delivery, total }: Props) {
   );
 }
 
-export function CartTotals({ cart }: { cart: Cart }) {
+export function CartTotals({ cart, cashFeePaise = 0 }: { cart: Cart; cashFeePaise?: number }) {
   const { delivery, pincode, coupon } = cart;
   const isOpen = delivery.status === 'unknown';
   return (
@@ -54,7 +62,11 @@ export function CartTotals({ cart }: { cart: Cart }) {
             ? t('product.notDelivered')
             : formatRupees(delivery.status === 'served' ? delivery.chargePaise : delivery.fromPaise),
       }}
-      total={{ label: t(isOpen ? 'product.payFrom' : 'product.pay'), paise: cart.totalPaise }}
+      cashFeePaise={cashFeePaise}
+      total={{
+        label: t(isOpen ? 'product.payFrom' : 'product.pay'),
+        paise: cart.totalPaise + cashFeePaise,
+      }}
     />
   );
 }

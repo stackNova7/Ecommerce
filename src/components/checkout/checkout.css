@@ -61,6 +61,16 @@
   margin: 2px 0 0;
   accent-color: var(--action);
 }
+/* A way to pay that this order cannot use. The line under it says why. */
+.checkout .choices label:has(input:disabled) {
+  cursor: default;
+}
+.checkout .choices label:has(input:disabled) strong {
+  color: var(--ink-soft);
+}
+.checkout .choices .small {
+  display: block;
+}
 .checkout .choices strong,
 .order address strong {
   font-weight: 560;
@@ -110,6 +120,11 @@
 }
 .order .news h2:focus {
   outline: none;
+}
+.order .laptop {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .order .buttons {
   display: flex;

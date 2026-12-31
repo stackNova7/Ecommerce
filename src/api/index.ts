@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { createLogin } from '../auth/login.ts';
 import { withDb } from '../db/client.ts';
-import { listZones } from '../db/queries/delivery.ts';
+import { readDelivery } from '../db/queries/delivery.ts';
 import { logError } from '../services/log.ts';
 import { adminCoupons } from './admin-coupons.ts';
 import { adminDelivery } from './admin-delivery.ts';
@@ -36,7 +36,7 @@ api.use(async (c, next) => {
 });
 
 api.get('/delivery/zones', async (c) => {
-  const zones = await withDb(c.env.DB_CACHED, listZones);
+  const { zones } = await withDb(c.env.DB_CACHED, readDelivery);
   c.header('cache-control', c.env.APP_ENV === 'local' ? 'no-store' : 'public, max-age=60');
   return c.json({ zones });
 });

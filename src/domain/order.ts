@@ -1,5 +1,16 @@
-export const orderStatuses = ['awaiting_payment', 'confirmed', 'expired', 'held'] as const;
+export const orderStatuses = [
+  'awaiting_payment',
+  /** To be paid in cash, and nobody has pressed the link in the email yet. */
+  'awaiting_confirmation',
+  'confirmed',
+  'expired',
+  'cancelled',
+  'held',
+] as const;
 export type OrderStatus = (typeof orderStatuses)[number];
+
+export const payMethods = ['online', 'cash'] as const;
+export type PayMethod = (typeof payMethods)[number];
 
 /** Why an order has the status it has. */
 export const orderReasons = [
@@ -13,17 +24,22 @@ export const orderReasons = [
   /** The shopper placed another order instead. */
   'replaced',
   'payment_not_started',
+  'cash_confirmed',
+  /** Nobody pressed the link in time. */
+  'not_confirmed',
   'wrong_amount',
 ] as const;
 export type OrderReason = (typeof orderReasons)[number];
 
-export const refundReasons = ['sold_out', 'ordered_again', 'paid_twice'] as const;
+export const refundReasons = ['sold_out', 'ordered_again', 'paid_twice', 'wrong_amount'] as const;
 export type RefundReason = (typeof refundReasons)[number];
 
 /** The only moves there are. A paid order never goes back to unpaid. */
 const moves: Record<OrderStatus, readonly OrderStatus[]> = {
   awaiting_payment: ['confirmed', 'expired', 'held'],
+  awaiting_confirmation: ['confirmed', 'cancelled'],
   expired: ['confirmed'],
+  cancelled: ['confirmed'],
   held: [],
   confirmed: [],
 };
@@ -32,11 +48,29 @@ export const canMove = (from: OrderStatus, to: OrderStatus) => moves[from].inclu
 /** How long pieces are kept while someone pays, and when Razorpay is asked about it first. */
 export const holdMinutes = 15;
 export const firstCheckMinutes = 5;
+/** A bank can answer this long after the shopper has paid. Razorpay sends anything later back. */
+export const latePaymentMinutes = 30;
 
 /** Razorpay does not take less than this. */
 export const leastPaymentPaise = 100;
 
+/** Cash orders one person can have waiting, because each one keeps pieces from others for days. */
+export const mostUnconfirmed = 3;
+
+/** For how long the link in an email opens its order. After that, by emailed code. */
+export const orderLinkDays = 30;
+
 /** For how long the browser that placed a guest order can open it. After that, by emailed code. */
 export const guestOrderHours = 24;
+
+type Price = { method: PayMethod; totalPaise: number; cashFeePaise: number };
+/** What an order costs when it is paid online. The charge for cash then goes. */
+export const onlinePrice = (order: Price) => order.totalPaise - order.cashFeePaise;
+
+/** An order in cash can be paid online for as long as it has not been sent. */
+export const canSwitchToOnline = (order: Price & { status: OrderStatus }) =>
+  order.method === 'cash' &&
+  (order.status === 'awaiting_confirmation' || order.status === 'confirmed') &&
+  onlinePrice(order) >= leastPaymentPaise;
 
 export const orderNumber = /^ZN\d{8}$/;

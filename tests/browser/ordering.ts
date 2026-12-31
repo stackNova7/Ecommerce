@@ -1,0 +1,35 @@
+import { expect, type Page } from '@playwright/test';
+import { connect } from '../../scripts/database.ts';
+import { browserDatabase } from './helpers.ts';
+
+/* What the tests for checkout and for cash orders share. */
+
+/** Acts out what a test cannot wait for. */
+export async function change(query: string, ...values: unknown[]) {
+  const { client } = await connect(browserDatabase());
+  await client.query(query, values);
+  await client.end();
+}
+
+export const payButton = (page: Page) => page.getByRole('button', { name: /^Pay ₹/ });
+export const news = (page: Page) => page.getByRole('status').getByRole('heading');
+export const window_ = (page: Page) => page.getByRole('dialog', { name: /to ZUNO$/ });
+export const pressIn = (page: Page, name: string) =>
+  window_(page).getByRole('button', { name, exact: true }).click();
+
+export async function goToCheckout(page: Page, path = '/p/stoneware-mugs-pair') {
+  await page.goto(path);
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await page.getByRole('link', { name: 'View cart' }).click();
+  await page.getByRole('link', { name: 'Go to checkout' }).click();
+  await expect(page.getByRole('heading', { name: 'Your order' })).toBeVisible();
+}
+export async function fillAddress(page: Page) {
+  await page.getByLabel('Full name').fill('Asha Rao');
+  await page.getByLabel('Mobile number').fill('98765 43210');
+  await page.getByLabel('Pincode').fill('560038');
+  await page.getByLabel('House, building and street').fill('12, 4th Cross, Indiranagar');
+  await page.getByLabel('City or town').fill('Bengaluru');
+}
+export const emailFor = (name: string, project: string) => `${name}-${project}-${Date.now()}@example.com`;
+export const numberOf = (page: Page) => /ZN\d{8}/.exec(page.url())![0];

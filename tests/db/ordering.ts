@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import type { Client } from 'pg';
 import type { Cart } from '../../src/domain/cart.ts';
 import { everyMinute } from '../../src/jobs.ts';
-import type { OrderView, PaymentWindow } from '../../src/services/payments.ts';
+import type { OrderView } from '../../src/services/order-page.ts';
+import type { PaymentWindow } from '../../src/services/payments.ts';
 import type { Settings } from '../../src/settings.ts';
 import { connectRazorpay, open, ownerUrl, read, send, settings } from './helpers.ts';
 
@@ -114,6 +115,7 @@ export const minute = (now = new Date()) => everyMinute(settings, now);
 export const age = (number: string, minutes: number) =>
   owner.query(
     `update orders set pay_by = pay_by - make_interval(mins => $2), check_at = check_at - make_interval(mins => $2),
+       confirm_by = confirm_by - make_interval(mins => $2), remind_at = remind_at - make_interval(mins => $2),
        created_at = created_at - make_interval(mins => $2) where number = $1`,
     [number, minutes],
   );

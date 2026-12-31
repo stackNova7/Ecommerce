@@ -1,4 +1,5 @@
 import type { Cart } from '../domain/cart.ts';
+import type { CashOffer } from '../domain/cash.ts';
 import { get } from './api.ts';
 import { isSignedIn } from './person.ts';
 
@@ -9,7 +10,7 @@ import { isSignedIn } from './person.ts';
 const place = 'zuno.cartCount';
 const asked = 'zuno.cartAsked';
 
-export type CartAnswer = { cart: Cart };
+export type CartAnswer = { cart: Cart; cash: CashOffer };
 
 export function cartCount(): number {
   try {

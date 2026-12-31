@@ -35,5 +35,15 @@ export const DeliveryRule = z.object({ homeState: z.enum(stateNames), homeStateO
 export type DeliveryRule = z.infer<typeof DeliveryRule>;
 export const firstRule: DeliveryRule = { homeState: 'Karnataka', homeStateOnly: true };
 
+const whole = (least: number, most: number, message: string) =>
+  z.number({ error: message }).int(message).min(least, message).max(most, message);
+
+export const CashInput = z.object({
+  isOn: z.boolean(),
+  feePaise: whole(0, 100_000, t('input.cashFee')),
+  mostPaise: whole(10_000, 10_000_000, t('input.cashMost')),
+  confirmHours: whole(2, 168, t('input.cashHours')),
+});
+
 /** "560, 561 57" → ["560", "561", "57"] */
 export const readPrefixes = (text: string) => text.split(/[\s,;]+/).filter(Boolean);

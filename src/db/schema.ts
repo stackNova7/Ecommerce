@@ -15,7 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { orderReasons, orderStatuses, refundReasons } from '../domain/order.ts';
+import { orderReasons, orderStatuses, payMethods, refundReasons } from '../domain/order.ts';
 
 // Money is always a whole number of paise.
 
@@ -482,30 +482,46 @@ export const orders = pgTable(
     email: text('email').notNull(),
     address: jsonb('address').$type<OrderAddress>().notNull(),
     status: text('status', { enum: orderStatuses }).notNull(),
+    method: text('method', { enum: payMethods }).notNull().default('online'),
     itemsPaise: integer('items_paise').notNull(),
     discountPaise: integer('discount_paise').notNull(),
     deliveryPaise: integer('delivery_paise').notNull(),
+    /** The charge for collecting cash. It goes when the order is paid online after all. */
+    cashFeePaise: integer('cash_fee_paise').notNull().default(0),
     totalPaise: integer('total_paise').notNull(),
     couponCode: text('coupon_code'),
     daysMin: smallint('days_min').notNull(),
     daysMax: smallint('days_max').notNull(),
     razorpayOrderId: text('razorpay_order_id').unique(),
-    /** Until then the pieces are kept for this shopper. */
+    /**
+     * Until then it can be paid online. The pieces of an online order are kept that long. For a
+     * cash order it moves each time the shopper opens the payment window.
+     */
     payBy: time('pay_by').notNull(),
-    /** When to ask Razorpay next, while it is unpaid. */
-    checkAt: time('check_at').notNull(),
+    /** Cash only: until then the pieces are kept for an order that is not confirmed. */
+    confirmBy: time('confirm_by'),
+    /** Cash only: when to send the one reminder. Empty once it is sent. */
+    remindAt: time('remind_at'),
+    /** When the timed job looks at it next. Empty when there is nothing left to wait for. */
+    checkAt: time('check_at'),
     ...stamps,
   },
   (t) => [
     index('orders_user').on(t.userId),
     index('orders_token').on(t.tokenHash),
     index('orders_email').on(t.email),
-    index('orders_unpaid')
+    index('orders_due')
       .on(t.checkAt)
-      .where(sql`${t.status} = 'awaiting_payment'`),
+      .where(sql`${t.checkAt} is not null`),
     check(
       'orders_total',
-      sql`${t.totalPaise} = ${t.itemsPaise} - ${t.discountPaise} + ${t.deliveryPaise} and ${t.totalPaise} >= 0`,
+      sql`${t.totalPaise} = ${t.itemsPaise} - ${t.discountPaise} + ${t.deliveryPaise} + ${t.cashFeePaise}
+        and ${t.totalPaise} >= 0`,
+    ),
+    check(
+      'orders_cash',
+      sql`case when ${t.method} = 'cash' then ${t.confirmBy} is not null and ${t.cashFeePaise} >= 0
+        else ${t.cashFeePaise} = 0 and ${t.status} <> 'awaiting_confirmation' end`,
     ),
   ],
 );

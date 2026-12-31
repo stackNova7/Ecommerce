@@ -3,24 +3,26 @@ import type { Db } from '../db/client.ts';
 import { addJob, tellOwners } from '../db/queries/jobs.ts';
 import { useLimit } from '../db/queries/limits.ts';
 import {
+  closeOrder,
   dueOrders,
-  expireOrder,
-  findOrder,
   markRefundSent,
-  readOrderDetails,
+  openForPayment,
   readRefund,
+  remind,
   setCheck,
   setRazorpayOrder,
   settlePayment,
   type Order,
-  type OrderLine,
-  type OrderRefund,
   type Payment,
-  type Visitor,
 } from '../db/queries/orders.ts';
-import { paymentEvents, type OrderAddress } from '../db/schema.ts';
-import { firstCheckMinutes, holdMinutes, orderNumber, type OrderStatus } from '../domain/order.ts';
-import { pictureUrl } from '../domain/pictures.ts';
+import { paymentEvents } from '../db/schema.ts';
+import {
+  canSwitchToOnline,
+  firstCheckMinutes,
+  holdMinutes,
+  latePaymentMinutes,
+  onlinePrice,
+} from '../domain/order.ts';
 import { t } from '../i18n/index.ts';
 import { logError } from './log.ts';
 import {
@@ -32,8 +34,6 @@ import {
   type Razorpay,
   type RazorpaySettings,
 } from './razorpay.ts';
-
-type ShopSettings = RazorpaySettings & { CLOUDINARY_CLOUD?: string };
 
 /** Everything the browser needs to open Razorpay's window. */
 export type PaymentWindow = {
@@ -50,13 +50,13 @@ export type PaymentWindow = {
 };
 
 export function paymentWindow(razorpay: Razorpay, order: Order, now = Date.now()): PaymentWindow | null {
-  if (order.status !== 'awaiting_payment' || !order.razorpayOrderId || now >= order.payBy.getTime())
-    return null;
+  const isOpen = order.status === 'awaiting_payment' || canSwitchToOnline(order);
+  if (!isOpen || !order.razorpayOrderId || now >= order.payBy.getTime()) return null;
   return {
     number: order.number,
     keyId: razorpay.keyId,
     razorpayOrderId: order.razorpayOrderId,
-    amountPaise: order.totalPaise,
+    amountPaise: onlinePrice(order),
     payBy: order.payBy.getTime(),
     isLaptop: razorpay.isLaptop,
     name: order.address.name,
@@ -72,54 +72,91 @@ export async function startPayment(db: Db, razorpay: Razorpay, order: Order): Pr
     return await setRazorpayOrder(db, order.id, await createRazorpayOrder(razorpay, order));
   } catch (error) {
     logError('Payment could not start', error);
-    await expireOrder(db, order.id, 'payment_not_started');
+    await closeOrder(db, order.id, 'payment_not_started');
     return null;
   }
 }
 
 /**
- * Asks Razorpay whether an order was paid, and lets it go once its time is up. Answers with true
- * when this question is what confirmed the order.
+ * Lets the shopper pay a cash order online after all. Until the money is there it stays a cash
+ * order, so nothing is lost when the window is closed. Null when Razorpay does not answer.
+ */
+export async function switchToOnline(db: Db, razorpay: Razorpay, order: Order): Promise<Order | null> {
+  if (!canSwitchToOnline(order)) return order;
+  try {
+    const { number, razorpayOrderId } = order;
+    const id =
+      razorpayOrderId ?? (await createRazorpayOrder(razorpay, { number, totalPaise: onlinePrice(order) }));
+    return await openForPayment(db, order.id, id);
+  } catch (error) {
+    logError('Payment could not start', error);
+    return null;
+  }
+}
+
+const minutes = (count: number) => count * 60_000;
+
+/**
+ * Looks after an order that is waiting for something: asks Razorpay whether it was paid, sends the
+ * reminder, and lets the order go once its time is up. Answers with true when the question to
+ * Razorpay is what confirmed it.
  */
 export async function checkOrder(
   db: Db,
-  razorpay: Razorpay,
+  razorpay: Razorpay | null,
   order: Order,
   now = Date.now(),
 ): Promise<boolean> {
-  const later = (minutes: number) => new Date(now + minutes * 60_000);
   let confirmed = false;
   let answered = true;
-  try {
-    const payments = order.razorpayOrderId ? await listRazorpayPayments(razorpay, order.razorpayOrderId) : [];
-    for (const payment of payments) {
-      if ((await settlePayment(db, payment)) === 'confirmed') confirmed = true;
+  if (order.razorpayOrderId) {
+    try {
+      if (!razorpay) throw new Error('Payments are not set up.');
+      for (const payment of await listRazorpayPayments(razorpay, order.razorpayOrderId)) {
+        if ((await settlePayment(db, payment)) === 'confirmed') confirmed = true;
+      }
+    } catch (error) {
+      logError('Razorpay did not say whether an order was paid', error);
+      answered = false;
     }
-  } catch (error) {
-    logError('Razorpay did not say whether an order was paid', error);
-    answered = false;
   }
   if (confirmed) return true;
+
   const payBy = order.payBy.getTime();
-  if (now < payBy) {
-    await setCheck(db, order.id, new Date(Math.min(payBy, later(firstCheckMinutes).getTime())));
-  } else if (answered || now >= payBy + holdMinutes * 60_000) {
+  const end =
+    order.status === 'awaiting_payment'
+      ? payBy
+      : order.status === 'awaiting_confirmation'
+        ? order.confirmBy!.getTime()
+        : null;
+  if (end !== null && now >= end) {
     // While Razorpay is silent the pieces are kept a little longer, but not for ever. A payment
     // that turns up after that is still handled.
-    await expireOrder(db, order.id, 'not_paid');
-  } else await setCheck(db, order.id, later(1));
+    if (answered || now >= end + minutes(holdMinutes)) {
+      const reason = order.status === 'awaiting_payment' ? 'not_paid' : 'not_confirmed';
+      await closeOrder(db, order.id, reason);
+    } else await setCheck(db, order.id, new Date(now + minutes(1)));
+    return false;
+  }
+
+  const next = end === null ? [] : [end];
+  if (order.remindAt && now >= order.remindAt.getTime()) await remind(db, order.id);
+  else if (order.remindAt) next.push(order.remindAt.getTime());
+  if (order.razorpayOrderId && now < payBy + minutes(latePaymentMinutes)) {
+    next.push(now + minutes(firstCheckMinutes));
+  }
+  await setCheck(db, order.id, next.length ? new Date(Math.min(...next)) : null);
   return false;
 }
 
-/** Runs every minute. Confirms orders whose notification never came and frees unpaid pieces. */
-export async function checkUnpaidOrders(db: Db, settings: RazorpaySettings): Promise<void> {
+/** Runs every minute. Confirms orders whose notification never came and frees pieces nobody wants. */
+export async function checkDueOrders(db: Db, settings: RazorpaySettings): Promise<void> {
   const razorpay = razorpayFrom(settings);
-  if (!razorpay) return;
   let missed = false;
   for (const order of await dueOrders(db, 10)) {
     if (await checkOrder(db, razorpay, order)) missed = true;
   }
-  if (missed && razorpay.notificationSecret) await warnAboutNotifications(db);
+  if (missed && razorpay?.notificationSecret) await warnAboutNotifications(db);
 }
 
 /** Razorpay switches notifications off after a day of failures. The owner has to switch them on. */
@@ -186,75 +223,4 @@ export async function sendRefund(db: Db, settings: RazorpaySettings, refundId: s
     number: refund.number,
   });
   await markRefundSent(db, refund, razorpayId);
-}
-
-/* What the shopper sees */
-
-export type OrderView = {
-  number: string;
-  status: OrderStatus;
-  email: string;
-  address: OrderAddress;
-  /** In milliseconds, like the other times. */
-  placedAt: number;
-  payBy: number;
-  lines: OrderLine[];
-  itemsPaise: number;
-  discountPaise: number;
-  couponCode: string | null;
-  deliveryPaise: number;
-  totalPaise: number;
-  daysMin: number;
-  daysMax: number;
-  refund: OrderRefund | null;
-  /** Set while it can still be paid. */
-  payment: PaymentWindow | null;
-};
-
-export async function viewOrder(db: Db, settings: ShopSettings, order: Order): Promise<OrderView> {
-  const { lines, refund } = await readOrderDetails(db, order.id);
-  const razorpay = razorpayFrom(settings);
-  return {
-    number: order.number,
-    status: order.status,
-    email: order.email,
-    address: order.address,
-    placedAt: order.createdAt.getTime(),
-    payBy: order.payBy.getTime(),
-    lines: lines.map((line) => ({
-      ...line,
-      picture: line.picture && {
-        ...line.picture,
-        source: pictureUrl(line.picture.source, 400, settings.CLOUDINARY_CLOUD),
-      },
-    })),
-    itemsPaise: order.itemsPaise,
-    discountPaise: order.discountPaise,
-    couponCode: order.couponCode,
-    deliveryPaise: order.deliveryPaise,
-    totalPaise: order.totalPaise,
-    daysMin: order.daysMin,
-    daysMax: order.daysMax,
-    refund,
-    payment: razorpay && paymentWindow(razorpay, order),
-  };
-}
-
-/** Null when there is no such order for this visitor. */
-export async function openOrder(
-  db: Db,
-  settings: ShopSettings,
-  visitor: Visitor | null,
-  number: string,
-): Promise<OrderView | null> {
-  if (!visitor || !orderNumber.test(number)) return null;
-  let order = await findOrder(db, visitor, number);
-  if (!order) return null;
-  const razorpay = razorpayFrom(settings);
-  // Whoever looks at an order that is due sees the truth at once, not after the next timed job.
-  if (razorpay && order.status === 'awaiting_payment' && order.checkAt.getTime() <= Date.now()) {
-    await checkOrder(db, razorpay, order);
-    order = (await findOrder(db, visitor, number))!;
-  }
-  return viewOrder(db, settings, order);
 }

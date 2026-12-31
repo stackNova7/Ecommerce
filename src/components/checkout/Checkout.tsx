@@ -7,12 +7,13 @@ import { rememberPincode, savedPincode } from '../../client/delivery.ts';
 import { openPayment } from '../../client/payment.ts';
 import { AddressInput, type Address } from '../../domain/address.ts';
 import type { Cart } from '../../domain/cart.ts';
+import { cashText, type CashOffer } from '../../domain/cash.ts';
 import { couponText } from '../../domain/coupon.ts';
 import { cleanPincode } from '../../domain/delivery.ts';
 import { fieldProblems } from '../../domain/fields.ts';
 import { formatRupees } from '../../domain/money.ts';
 import { nameWithOptions } from '../../domain/options.ts';
-import { holdMinutes } from '../../domain/order.ts';
+import { holdMinutes, type PayMethod } from '../../domain/order.ts';
 import { statesOf } from '../../domain/states.ts';
 import { t } from '../../i18n/index.ts';
 import type { PaymentWindow } from '../../services/payments.ts';
@@ -38,6 +39,8 @@ const other = 'other';
 
 export default function Checkout({ account, addresses, personKey }: Props) {
   const [cart, setCart] = useState<Cart | null>(null);
+  const [cash, setCash] = useState<CashOffer | null>(null);
+  const [method, setMethod] = useState<PayMethod>('online');
   const [email, setEmail] = useState(() => readDraft().email ?? '');
   const [draft, setDraft] = useState(() => {
     const pincode = savedPincode() ?? '';
@@ -62,14 +65,15 @@ export default function Checkout({ account, addresses, personKey }: Props) {
   const address: AddressDraft = saved ? draftOf(saved) : draft;
   const pincode = cleanPincode(address.pincode);
 
-  function show(next: Cart) {
-    setCart(next);
-    setCartCount(next.count);
+  function show(next: CartAnswer) {
+    setCart(next.cart);
+    setCash(next.cash);
+    setCartCount(next.cart.count);
   }
 
   useEffect(() => {
     void get<CartAnswer>('/api/cart').then((answer) => {
-      if (answer.ok) show(answer.data.cart);
+      if (answer.ok) show(answer.data);
       else setMessage(answer.message);
     });
     // After going back from the order page the browser may show this page as it was left.
@@ -86,7 +90,7 @@ export default function Checkout({ account, addresses, personKey }: Props) {
     void put<CartAnswer>('/api/cart/pincode', { pincode }).then((answer) => {
       if (left) return;
       if (answer.ok) {
-        show(answer.data.cart);
+        show(answer.data);
         rememberPincode(pincode);
       } else setMessage(answer.message);
     });
@@ -122,9 +126,14 @@ export default function Checkout({ account, addresses, personKey }: Props) {
     setMessage('');
     const answer = await remove<CartAnswer>('/api/cart/coupon');
     if (!answer.ok) return setMessage(answer.message);
-    show(answer.data.cart);
+    show(answer.data);
     payButton.current?.focus(); // The button that was pressed is gone.
   }
+
+  // When the address or the total rules cash out, the shopper pays online, as the button then says.
+  const inCash = method === 'cash' && cash !== null && !cash.problem;
+  const cashFeePaise = inCash ? cash.feePaise : 0;
+  const totalPaise = (cart?.totalPaise ?? 0) + cashFeePaise;
 
   async function order() {
     if (busy || !cart) return;
@@ -151,7 +160,8 @@ export default function Checkout({ account, addresses, personKey }: Props) {
       ...(account ? {} : { email }),
       address: checked.data,
       saveAddress: Boolean(account) && !saved && save,
-      totalPaise: cart.totalPaise,
+      method: inCash ? 'cash' : 'online',
+      totalPaise,
     };
     const about = JSON.stringify(wish);
     if (press.current?.about !== about) press.current = { key: newKey(), about };
@@ -162,7 +172,7 @@ export default function Checkout({ account, addresses, personKey }: Props) {
       // Prices or stock may be the reason, so the screen shows them as they are now.
       const now = await get<CartAnswer>('/api/cart');
       setBusy(false);
-      if (now.ok) show(now.data.cart);
+      if (now.ok) show(now.data);
       return refuse(answer.fields ?? {}, answer.message);
     }
     const { number, payment } = answer.data;
@@ -275,6 +285,50 @@ export default function Checkout({ account, addresses, personKey }: Props) {
             </div>
           )}
         </section>
+        {cash && cash.problem !== 'off' && cash.problem !== 'nothing_to_pay' && (
+          <section aria-labelledby="how-title">
+            <h2 id="how-title">{t('checkout.how.title')}</h2>
+            <div className="choices" role="radiogroup" aria-labelledby="how-title">
+              <label>
+                <input
+                  type="radio"
+                  name="method"
+                  checked={!inCash}
+                  onChange={() => {
+                    setMethod('online');
+                    setMessage('');
+                  }}
+                />
+                <span>
+                  <strong>{t('checkout.online')}</strong>
+                  <span className="soft small">{t('checkout.onlineText')}</span>
+                </span>
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="method"
+                  checked={inCash}
+                  disabled={cash.problem !== null}
+                  onChange={() => {
+                    setMethod('cash');
+                    setMessage('');
+                  }}
+                />
+                <span>
+                  <strong>{t('checkout.cash')}</strong>
+                  <span className="soft small">
+                    {cash.problem
+                      ? cashText(cash)
+                      : cash.feePaise
+                        ? t('checkout.cashExtra', { amount: formatRupees(cash.feePaise) })
+                        : t('checkout.cashText')}
+                  </span>
+                </span>
+              </label>
+            </div>
+          </section>
+        )}
       </div>
       <aside aria-labelledby="order-title" aria-busy={isOld}>
         <h2 id="order-title">{t('checkout.order')}</h2>
@@ -293,7 +347,7 @@ export default function Checkout({ account, addresses, personKey }: Props) {
         </ul>
         {cart.unavailable.length > 0 && <p className="soft small">{t('checkout.leftOut')}</p>}
         <a href="/cart">{t('checkout.change')}</a>
-        <CartTotals cart={cart} />
+        <CartTotals cart={cart} cashFeePaise={cashFeePaise} />
         {cart.coupon && (
           <div>
             {cart.coupon.problem && <p>{couponText(cart.coupon.problem, cart.coupon.code)}</p>}
@@ -313,16 +367,18 @@ export default function Checkout({ account, addresses, personKey }: Props) {
           {busy
             ? t('checkout.opening')
             : !isKnown
-              ? t('checkout.payAny')
-              : cart.totalPaise
-                ? t('checkout.pay', { amount: formatRupees(cart.totalPaise) })
+              ? t(inCash ? 'checkout.place' : 'checkout.payAny')
+              : totalPaise
+                ? t(inCash ? 'checkout.placeCash' : 'checkout.pay', { amount: formatRupees(totalPaise) })
                 : t('checkout.place')}
         </button>
         <p className="problem" role="alert">
           {message}
         </p>
         <p className="soft small">
-          {t('checkout.how')} {t('checkout.hold', { minutes: holdMinutes })}
+          {inCash
+            ? t('checkout.cashHow', { hours: cash.confirmHours })
+            : `${t('checkout.how')} ${t('checkout.hold', { minutes: holdMinutes })}`}
         </p>
       </aside>
     </form>

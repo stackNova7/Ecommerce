@@ -12,9 +12,10 @@ import {
   type Holder,
 } from '../db/queries/cart.ts';
 import { findCoupon, readCartCoupon } from '../db/queries/coupons.ts';
-import { listZones } from '../db/queries/delivery.ts';
+import { readDelivery } from '../db/queries/delivery.ts';
 import { isUsedUp, useLimit } from '../db/queries/limits.ts';
 import { mostPerItem, workOutCart, type Cart } from '../domain/cart.ts';
+import { cashFor } from '../domain/cash.ts';
 import { couponProblem, couponText } from '../domain/coupon.ts';
 import { CouponCode } from '../domain/coupon-input.ts';
 import { cleanPincode } from '../domain/delivery.ts';
@@ -64,7 +65,8 @@ const personOf = (holder: Holder | null) => ({
 async function answer(c: Context<ApiEnv>, db: Db, holder: Holder | null) {
   const held = holder && (await readCart(db, holder));
   const coupon = held?.couponId ? await readCartCoupon(db, held.couponId, personOf(holder)) : null;
-  const cart = workOutCart(held?.items ?? [], held?.pincode ?? null, await listZones(db), coupon);
+  const { zones, cash } = await readDelivery(db);
+  const cart = workOutCart(held?.items ?? [], held?.pincode ?? null, zones, coupon);
   const shown = (lines: Cart['lines']) =>
     lines.map((line) => ({
       ...line,
@@ -73,7 +75,10 @@ async function answer(c: Context<ApiEnv>, db: Db, holder: Holder | null) {
         source: pictureUrl(line.picture.source, 400, c.env.CLOUDINARY_CLOUD),
       },
     }));
-  return c.json({ cart: { ...cart, lines: shown(cart.lines), unavailable: shown(cart.unavailable) } });
+  return c.json({
+    cart: { ...cart, lines: shown(cart.lines), unavailable: shown(cart.unavailable) },
+    cash: cashFor(cash, cart),
+  });
 }
 
 async function finish(c: Context<ApiEnv>, db: Db, holder: Holder, change: CartChange) {

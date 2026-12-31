@@ -1,61 +1,63 @@
 import { useEffect, useRef, useState } from 'react';
-import { get, post } from '../../client/api.ts';
+import { get, post, type Answer } from '../../client/api.ts';
 import { setCartCount, type CartAnswer } from '../../client/cart.ts';
 import { keepDraft } from '../../client/checkout-draft.ts';
 import { openPayment } from '../../client/payment.ts';
 import type { PaymentResult } from '../../domain/checkout-input.ts';
+import { clockTime, exactTime } from '../../domain/dates.ts';
 import { formatRupees } from '../../domain/money.ts';
-import { nameWithOptions } from '../../domain/options.ts';
 import { shortDate } from '../../domain/price-history.ts';
 import { t } from '../../i18n/index.ts';
-import type { OrderView } from '../../services/payments.ts';
-import { AddressText } from '../account/AddressFields.tsx';
-import { Totals } from '../cart/Totals.tsx';
+import type { OrderView } from '../../services/order-page.ts';
 import './checkout.css';
+import { OrderDetails } from './OrderDetails.tsx';
 
 type OrderAnswer = { order: OrderView };
-
-const clock = new Intl.DateTimeFormat('en-IN', {
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZone: 'Asia/Kolkata',
-});
 
 type Props = {
   first: OrderView;
   /** How the payment window on the checkout page ended: "paid", "blocked", or nothing to say. */
   ended: string | null;
+  /** Emails are not sent there, so the page says where they are. */
+  isLaptop: boolean;
 };
 
-export default function OrderScreen({ first, ended }: Props) {
+export default function OrderScreen({ first, ended, isLaptop }: Props) {
   const [order, setOrder] = useState(first);
   /** Razorpay's window said "paid", and the money is not confirmed yet. */
   const [isChecking, setChecking] = useState(ended === 'paid');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'pay' | 'confirm' | 'email' | null>(null);
   const [message, setMessage] = useState(ended === 'blocked' ? t('order.windowBlocked') : '');
+  const [isSentAgain, setSentAgain] = useState(false);
   const news = useRef<HTMLHeadingElement>(null);
   /** What the payment window gave us, until the store has it. */
   const proof = useRef<PaymentResult | null>(null);
   const page = `/api/orders/${order.number}`;
-  const isWaiting = order.status === 'awaiting_payment';
+  const { status, refund, cash } = order;
+  const isUnpaid = status === 'awaiting_payment' || (isChecking && cash !== null);
+  const isUnconfirmed = status === 'awaiting_confirmation';
 
   // It counts once. After a reload the shopper can pay again.
   useEffect(() => {
     if (ended) history.replaceState(null, '', location.pathname);
   }, []);
 
-  // The answer from the bank can arrive after this page has opened, so it asks until it knows.
+  // The bank can answer after this page has opened, and the link in the email may be opened on
+  // another device, so the page asks until it knows.
   useEffect(() => {
-    if (!isWaiting || busy) return;
+    if ((!isUnpaid && !isUnconfirmed) || busy) return;
     const started = Date.now();
+    const until = isUnpaid ? order.payBy + 120_000 : started + 15 * 60_000;
     let timer = 0;
     let left = false;
     const ask = async () => {
+      clearTimeout(timer);
       if (document.visibilityState === 'visible') {
         const { current } = proof;
         const answer = current
           ? await post<OrderAnswer>(`${page}/payment`, current)
           : await get<OrderAnswer>(page);
+        if (left) return;
         if (answer.ok) setOrder(answer.data.order);
         else if (current && answer.status) setMessage(answer.message);
         // Without any answer the connection was lost, so the next round sends it again.
@@ -64,43 +66,84 @@ export default function OrderScreen({ first, ended }: Props) {
       again();
     };
     const again = () => {
-      if (left || Date.now() > order.payBy + 120_000) return;
-      const isNew = Date.now() - started < 60_000;
-      timer = window.setTimeout(() => void ask(), isNew ? 3000 : 15_000);
+      if (left) return;
+      if (Date.now() > until) {
+        // A cash order goes on without that payment. If it does arrive later, it still counts.
+        if (cash) setChecking(false);
+        return;
+      }
+      const isSoon = isUnpaid && Date.now() - started < 60_000;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => void ask(), isSoon ? 3000 : 15_000);
     };
+    // Coming back from the email is the moment to look again.
+    const comeBack = () => document.visibilityState === 'visible' && void ask();
+    document.addEventListener('visibilitychange', comeBack);
     if (proof.current) void ask();
     else again();
     return () => {
       left = true;
       clearTimeout(timer);
+      document.removeEventListener('visibilitychange', comeBack);
     };
-  }, [isWaiting, busy]);
+  }, [isUnpaid, isUnconfirmed, busy]);
 
   useEffect(() => {
-    if (order.status !== 'confirmed') return;
+    if (status !== 'confirmed' && status !== 'awaiting_confirmation') return;
     setMessage('');
     keepDraft(null);
     // What was bought has left the cart, so the number beside it changes.
     void get<CartAnswer>('/api/cart').then((answer) => {
       if (answer.ok) setCartCount(answer.data.cart.count);
     });
-  }, [order.status]);
+  }, [status]);
+
+  /** Sends one press to the store and shows the order as it is then. */
+  async function change(what: NonNullable<typeof busy>, path: string): Promise<Answer<OrderAnswer>> {
+    setBusy(what);
+    setMessage('');
+    setSentAgain(false);
+    const answer = await post<OrderAnswer>(`${page}/${path}`);
+    if (answer.ok) setOrder(answer.data.order);
+    else setMessage(answer.message);
+    return answer;
+  }
 
   async function pay() {
-    if (busy || !order.payment) return;
-    setBusy(true);
+    if (busy) return;
+    setBusy('pay');
     setMessage('');
-    const end = await openPayment(order.payment);
-    if (end.kind === 'blocked') setMessage(t('order.windowBlocked'));
-    if (end.kind === 'paid') {
+    let { payment } = order;
+    if (cash) {
+      const answer = await change('pay', 'online');
+      payment = answer.ok ? answer.data.order.payment : null;
+      // Meanwhile it may have been paid or cancelled, and then this button is gone.
+      if (answer.ok && !payment) news.current?.focus();
+    }
+    const end = payment && (await openPayment(payment));
+    if (end?.kind === 'blocked') setMessage(t('order.windowBlocked'));
+    if (end?.kind === 'paid') {
       proof.current = end.result;
       setChecking(true);
       news.current?.focus(); // The button that was pressed goes away.
     }
-    setBusy(false);
+    setBusy(null);
   }
 
-  const { status, refund } = order;
+  async function confirm() {
+    if (busy) return;
+    const answer = await change('confirm', 'confirm');
+    setBusy(null);
+    if (answer.ok) news.current?.focus();
+  }
+
+  async function sendAgain() {
+    if (busy) return;
+    const answer = await change('email', 'email');
+    setBusy(null);
+    setSentAgain(answer.ok);
+  }
+
   const amount = refund && formatRupees(refund.amountPaise);
   const refundTitle =
     refund &&
@@ -108,18 +151,35 @@ export default function OrderScreen({ first, ended }: Props) {
       ? t('order.refundSent', { amount: amount!, date: shortDate(refund.sentAt) })
       : t('order.refundWaiting', { amount: amount! }));
   const refundText = refund && `${t(`refund.${refund.reason}`)} ${t('order.refundText')}`;
-  const [title, text] = {
-    awaiting_payment: isChecking
+  const total = formatRupees(order.totalPaise);
+  const confirmBy = cash ? exactTime(cash.confirmBy) : '';
+  const days = { min: order.daysMin, max: order.daysMax };
+  const [title, text] =
+    isUnpaid && isChecking
       ? [t('order.checking'), t('order.checkingText')]
-      : [
-          t('order.waiting'),
-          order.payment ? t('order.waitingText', { time: clock.format(order.payBy) }) : t('order.cannotPay'),
-        ],
-    confirmed: [t('order.confirmed'), t('order.confirmedText', { min: order.daysMin, max: order.daysMax })],
-    expired: refund ? [refundTitle, refundText] : [t('order.expired'), t('order.expiredText')],
-    held: [t('order.held'), t('order.heldText', { email: order.email })],
-  }[status];
+      : {
+          awaiting_payment: [
+            t('order.waiting'),
+            order.payment ? t('order.waitingText', { time: clockTime(order.payBy) }) : t('order.cannotPay'),
+          ],
+          awaiting_confirmation: cash?.canConfirm
+            ? [t('order.toConfirm'), t('order.toConfirmText', { amount: total, time: confirmBy })]
+            : [t('order.checkEmail'), t('order.checkEmailText', { email: order.email, time: confirmBy })],
+          confirmed: [
+            t('order.confirmed'),
+            cash ? t('order.confirmedCash', { ...days, amount: total }) : t('order.confirmedText', days),
+          ],
+          expired: refund ? [refundTitle, refundText] : [t('order.expired'), t('order.expiredText')],
+          cancelled: refund ? [refundTitle, refundText] : [t('order.cancelled'), t('order.cancelledText')],
+          held: [t('order.held'), t('order.heldText', { email: order.email })],
+        }[status];
 
+  const payable =
+    isUnpaid && isChecking ? null : cash ? cash.onlinePaise : order.payment ? order.totalPaise : null;
+  const payText = payable !== null && {
+    label: t(cash ? 'order.payOnline' : 'checkout.pay', { amount: formatRupees(payable) }),
+    saves: cash?.feePaise ? t('order.saveFee', { amount: formatRupees(cash.feePaise) }) : null,
+  };
   return (
     <div className="order">
       <div className="news" role="status">
@@ -133,60 +193,62 @@ export default function OrderScreen({ first, ended }: Props) {
           {message}
         </p>
       )}
-      {isWaiting && !isChecking && (
-        <div className="buttons">
-          {order.payment && (
-            <button type="button" className="button" aria-busy={busy} onClick={() => void pay()}>
-              {busy ? t('checkout.opening') : t('checkout.pay', { amount: formatRupees(order.totalPaise) })}
-            </button>
-          )}
-          <a href="/cart">{t('checkout.change')}</a>
-        </div>
-      )}
-      {status === 'expired' && !refund && (
-        <a className="button" href="/cart">
-          {t('order.toCart')}
+      <div className="buttons">
+        {cash?.canConfirm && !isUnpaid && (
+          <button
+            type="button"
+            className="button"
+            aria-busy={busy === 'confirm'}
+            onClick={() => void confirm()}
+          >
+            {t(busy === 'confirm' ? 'checkout.opening' : 'order.confirm')}
+          </button>
+        )}
+        {payText && (
+          <button
+            type="button"
+            className={cash ? 'button quiet' : 'button'}
+            aria-busy={busy === 'pay'}
+            onClick={() => void pay()}
+          >
+            {busy === 'pay' ? t('checkout.opening') : payText.label}
+          </button>
+        )}
+        {status === 'awaiting_payment' && !isChecking && <a href="/cart">{t('checkout.change')}</a>}
+        {isUnconfirmed && !cash?.canConfirm && !isUnpaid && (
+          <button
+            type="button"
+            className="text-button"
+            aria-busy={busy === 'email'}
+            onClick={() => void sendAgain()}
+          >
+            {t('order.emailAgain')}
+          </button>
+        )}
+        {status === 'expired' && !refund && (
+          <a className="button" href="/cart">
+            {t('order.toCart')}
+          </a>
+        )}
+        {status === 'cancelled' && !refund && (
+          <a className="button" href="/shop">
+            {t('order.toShop')}
+          </a>
+        )}
+        <p role="status">{isSentAgain && t('order.emailSent')}</p>
+      </div>
+      {payText && payText.saves && <p className="soft">{payText.saves}</p>}
+      {isLaptop && isUnconfirmed && !cash?.canConfirm && (
+        <a className="laptop" href="/dev/emails" target="_blank" rel="noopener">
+          {t('order.laptop')}
         </a>
       )}
-      {status === 'confirmed' && refund && (
+      {(status === 'confirmed' || isUnconfirmed) && refund && (
         <p>
           {refundTitle}. {refundText}
         </p>
       )}
-      <div className="columns">
-        <section aria-labelledby="items-title">
-          <h2 id="items-title">{t('order.items')}</h2>
-          <ul className="bought">
-            {order.lines.map((line) => (
-              <li key={line.sku}>
-                {line.picture ? (
-                  <img src={line.picture.source} alt={line.picture.alt} width="88" height="110" />
-                ) : (
-                  <span className="no-picture" />
-                )}
-                <div>
-                  <a href={`/p/${line.slug}?v=${encodeURIComponent(line.sku)}`}>{nameWithOptions(line)}</a>
-                  <p className="soft small">{t('order.quantity', { count: line.quantity })}</p>
-                </div>
-                <span className="numbers">{formatRupees(line.pricePaise * line.quantity)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-        <aside aria-labelledby="to-title">
-          <h2 id="to-title">{t('order.deliverTo')}</h2>
-          <address>
-            <AddressText address={order.address} />
-          </address>
-          <Totals
-            count={order.lines.reduce((sum, line) => sum + line.quantity, 0)}
-            itemsPaise={order.itemsPaise}
-            coupon={order.couponCode ? { code: order.couponCode, discountPaise: order.discountPaise } : null}
-            delivery={{ label: t('cart.delivery'), text: formatRupees(order.deliveryPaise) }}
-            total={{ label: t('order.total'), paise: order.totalPaise }}
-          />
-        </aside>
-      </div>
+      <OrderDetails order={order} />
     </div>
   );
 }

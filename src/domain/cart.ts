@@ -36,7 +36,7 @@ export type CartLine = Pick<CartItem, 'sku' | 'slug' | 'name' | 'options' | 'pri
 export type CartDelivery =
   | { status: 'unknown'; fromPaise: number }
   | { status: 'not_served' }
-  | { status: 'served'; chargePaise: number; daysMin: number; daysMax: number };
+  | { status: 'served'; chargePaise: number; daysMin: number; daysMax: number; cashAllowed: boolean };
 
 export type Cart = {
   /** What can be bought now. */
@@ -103,6 +103,6 @@ function cartDelivery(pincode: string | null, zones: Zone[]): CartDelivery {
   if (!pincode) return { status: 'unknown', fromPaise: lowestCharge(zones) ?? 0 };
   const answer = findDelivery(pincode, zones);
   if (answer.status !== 'served') return { status: 'not_served' };
-  const { chargePaise, daysMin, daysMax } = answer.zone;
-  return { status: 'served', chargePaise, daysMin, daysMax };
+  const { chargePaise, daysMin, daysMax, cashAllowed } = answer.zone;
+  return { status: 'served', chargePaise, daysMin, daysMax, cashAllowed };
 }

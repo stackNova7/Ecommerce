@@ -64,6 +64,13 @@
       "when": 1798705381889,
       "tag": "0008_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798710320370,
+      "tag": "0009_cash_orders",
+      "breakpoints": true
     }
   ]
 }

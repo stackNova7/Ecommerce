@@ -1,6 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
-import { connect } from '../../scripts/database.ts';
-import { browserDatabase, checkLayout, signIn } from './helpers.ts';
+import { checkLayout, signIn } from './helpers.ts';
+import {
+  change,
+  emailFor,
+  fillAddress,
+  goToCheckout,
+  news,
+  numberOf,
+  payButton,
+  pressIn,
+  window_,
+} from './ordering.ts';
 
 const problems: string[] = [];
 test.beforeEach(async ({ page }) => {
@@ -11,37 +21,8 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(problems).toEqual([]));
 
-/** Acts out what a test cannot wait for. */
-async function change(query: string, ...values: unknown[]) {
-  const { client } = await connect(browserDatabase());
-  await client.query(query, values);
-  await client.end();
-}
-
 const header = (page: Page) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Cart/ });
-const payButton = (page: Page) => page.getByRole('button', { name: /^Pay ₹/ });
-const news = (page: Page) => page.getByRole('status').getByRole('heading');
-const window_ = (page: Page) => page.getByRole('dialog', { name: /to ZUNO$/ });
-const pressIn = (page: Page, name: string) =>
-  window_(page).getByRole('button', { name, exact: true }).click();
-
-async function goToCheckout(page: Page, path = '/p/stoneware-mugs-pair') {
-  await page.goto(path);
-  await page.getByRole('button', { name: 'Add to cart' }).click();
-  await page.getByRole('link', { name: 'View cart' }).click();
-  await page.getByRole('link', { name: 'Go to checkout' }).click();
-  await expect(page.getByRole('heading', { name: 'Your order' })).toBeVisible();
-}
-async function fillAddress(page: Page) {
-  await page.getByLabel('Full name').fill('Asha Rao');
-  await page.getByLabel('Mobile number').fill('98765 43210');
-  await page.getByLabel('Pincode').fill('560038');
-  await page.getByLabel('House, building and street').fill('12, 4th Cross, Indiranagar');
-  await page.getByLabel('City or town').fill('Bengaluru');
-}
-const emailFor = (name: string, project: string) => `${name}-${project}-${Date.now()}@example.com`;
-const numberOf = (page: Page) => /ZN\d{8}/.exec(page.url())![0];
 const razorpayOrder = async (page: Page) => {
   const answer = await page.request.get(`/api/orders/${numberOf(page)}`);
   const { order } = (await answer.json()) as { order: { payment: { razorpayOrderId: string } } };

@@ -1,17 +1,24 @@
 import { asc, eq, inArray, ne, and, sql } from 'drizzle-orm';
+import { firstCashRule, type CashRule } from '../../domain/cash.ts';
 import type { Zone } from '../../domain/delivery.ts';
-import { DeliveryRule, firstRule, type ZoneInput } from '../../domain/delivery-input.ts';
+import { CashInput, DeliveryRule, firstRule, type ZoneInput } from '../../domain/delivery-input.ts';
 import { isInside } from '../../domain/states.ts';
 import type { Db } from '../client.ts';
 import { deliveryPrefixes, deliveryZones, settings } from '../schema.ts';
 
-const ruleName = 'delivery';
-const toRule = (value: unknown): DeliveryRule => DeliveryRule.safeParse(value).data ?? firstRule;
+/** The owner's decisions, and what holds until the owner has decided. */
+type Rules = { rule: DeliveryRule; cash: CashRule };
+const toRules = (saved: Record<string, unknown> | null): Rules => ({
+  rule: DeliveryRule.safeParse(saved?.['delivery']).data ?? firstRule,
+  cash: CashInput.safeParse(saved?.['cash']).data ?? firstCashRule,
+});
+const savedRules = sql<Record<string, unknown> | null>`(
+  select json_object_agg(name, value) from ${settings} where name in ('delivery', 'cash'))`;
 
 export type EditorZone = Zone & { id: string; name: string };
 
-/** Every delivery area as the owner wrote it, also those that are switched off. */
-export async function readZones(db: Db): Promise<{ zones: EditorZone[]; rule: DeliveryRule }> {
+/** Every delivery area as the owner wrote it, also those that are switched off, and the rules. */
+export async function readZones(db: Db): Promise<{ zones: EditorZone[] } & Rules> {
   const rows = await db
     .select({
       id: deliveryZones.id,
@@ -25,25 +32,27 @@ export async function readZones(db: Db): Promise<{ zones: EditorZone[]; rule: De
       daysMax: deliveryZones.daysMax,
       cashAllowed: deliveryZones.cashAllowed,
       isActive: deliveryZones.isActive,
-      rule: sql<unknown>`(select value from ${settings} where name = ${ruleName})`,
+      saved: savedRules,
     })
     .from(deliveryZones)
     .leftJoin(deliveryPrefixes, eq(deliveryPrefixes.zoneId, deliveryZones.id))
     .groupBy(deliveryZones.id)
     .orderBy(asc(deliveryZones.chargePaise), asc(deliveryZones.name));
-  const rule = rows.length ? toRule(rows[0]!.rule) : await readRule(db);
-  return { zones: rows.map(({ rule: _, ...zone }) => zone), rule };
+  const rules = rows.length ? toRules(rows[0]!.saved) : await readRules(db);
+  return { zones: rows.map(({ saved: _, ...zone }) => zone), ...rules };
 }
 
-async function readRule(db: Db): Promise<DeliveryRule> {
-  const [row] = await db.select().from(settings).where(eq(settings.name, ruleName));
-  return toRule(row?.value);
+async function readRules(db: Db): Promise<Rules> {
+  const { rows } = await db.execute<{ saved: Record<string, unknown> | null }>(
+    sql`select ${savedRules} as saved`,
+  );
+  return toRules(rows[0]!.saved);
 }
 
 /** What shoppers are charged. Places outside the home state are left out while the limit is on. */
-export async function listZones(db: Db): Promise<Zone[]> {
-  const { zones, rule } = await readZones(db);
-  return zones
+export async function readDelivery(db: Db): Promise<{ zones: Zone[]; cash: CashRule }> {
+  const { zones, rule, cash } = await readZones(db);
+  const open = zones
     .map(({ id: _, name: __, ...zone }) => ({
       ...zone,
       prefixes: rule.homeStateOnly
@@ -51,14 +60,17 @@ export async function listZones(db: Db): Promise<Zone[]> {
         : zone.prefixes,
     }))
     .filter((zone) => zone.prefixes.length > 0);
+  return { zones: open, cash };
 }
 
-export async function saveRule(db: Db, rule: DeliveryRule) {
+async function saveSetting(db: Db, name: string, value: object) {
   await db
     .insert(settings)
-    .values({ name: ruleName, value: rule })
-    .onConflictDoUpdate({ target: settings.name, set: { value: rule, updatedAt: sql`now()` } });
+    .values({ name, value })
+    .onConflictDoUpdate({ target: settings.name, set: { value, updatedAt: sql`now()` } });
 }
+export const saveRule = (db: Db, rule: DeliveryRule) => saveSetting(db, 'delivery', rule);
+export const saveCashRule = (db: Db, rule: CashRule) => saveSetting(db, 'cash', rule);
 
 export type ZoneResult =
   | { kind: 'saved'; id: string }
@@ -71,7 +83,7 @@ export async function saveZone(db: Db, input: ZoneInput, id?: string): Promise<Z
   return db.transaction(async (tx) => {
     // One area at a time, so two saves can never claim the same pincodes.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('delivery-zones'))`);
-    const rule = await readRule(tx);
+    const { rule } = await readRules(tx);
     const outside = rule.homeStateOnly ? prefixes.filter((prefix) => !isInside(prefix, rule.homeState)) : [];
     if (outside.length) return { kind: 'outside', prefixes: outside, state: rule.homeState };
 

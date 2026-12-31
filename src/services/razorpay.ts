@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { Payment } from '../db/queries/orders.ts';
+import { latePaymentMinutes } from '../domain/order.ts';
+import { isSigned } from './signature.ts';
 
 export type RazorpaySettings = {
   APP_ENV: string;
@@ -79,15 +81,11 @@ async function ask<T>(
 
 const Made = z.object({ id: z.string().min(1).max(60) });
 
-/**
- * Starts a payment. A bank can take a while to answer: Razorpay takes the money itself for 30
- * minutes, and sends anything later straight back.
- */
+/** Starts a payment. Razorpay takes the money by itself, also when the bank answers late. */
 export async function createRazorpayOrder(
   razorpay: Razorpay,
   { number, totalPaise }: { number: string; totalPaise: number },
 ): Promise<string> {
-  const minutes = 30;
   const made = await ask(razorpay, '/orders', Made, {
     amount: totalPaise,
     currency: 'INR',
@@ -97,8 +95,8 @@ export async function createRazorpayOrder(
     payment: {
       capture: 'automatic',
       capture_options: {
-        automatic_expiry_period: minutes,
-        manual_expiry_period: minutes,
+        automatic_expiry_period: latePaymentMinutes,
+        manual_expiry_period: latePaymentMinutes,
         refund_speed: 'normal',
       },
     },
@@ -152,27 +150,6 @@ export async function sendRazorpayRefund(
     { 'x-refund-idempotency': refund.key },
   );
   return made.id;
-}
-
-const keyFor = (secret: string, use: 'sign' | 'verify') =>
-  crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
-    use,
-  ]);
-
-export async function sign(text: string, secret: string): Promise<string> {
-  const bytes = await crypto.subtle.sign(
-    'HMAC',
-    await keyFor(secret, 'sign'),
-    new TextEncoder().encode(text),
-  );
-  return Buffer.from(bytes).toString('hex');
-}
-
-async function isSigned(text: string, signature: string, secret: string): Promise<boolean> {
-  if (!/^[0-9a-f]{64}$/.test(signature)) return false;
-  // Takes the same time whether the first or the last letter is wrong.
-  const key = await keyFor(secret, 'verify');
-  return crypto.subtle.verify('HMAC', key, Buffer.from(signature, 'hex'), new TextEncoder().encode(text));
 }
 
 /** Whether what the browser brings back really comes from Razorpay, for this order. */

@@ -1,5 +1,6 @@
 import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm';
 import { workOutCart, type Cart } from '../../domain/cart.ts';
+import { cashFor } from '../../domain/cash.ts';
 import { splitDiscount } from '../../domain/coupon.ts';
 import { formatRupees } from '../../domain/money.ts';
 import type { Options } from '../../domain/options.ts';
@@ -8,9 +9,13 @@ import {
   firstCheckMinutes,
   guestOrderHours,
   holdMinutes,
+  latePaymentMinutes,
   leastPaymentPaise,
+  mostUnconfirmed,
+  onlinePrice,
   type OrderReason,
   type OrderStatus,
+  type PayMethod,
   type RefundReason,
 } from '../../domain/order.ts';
 import { t } from '../../i18n/index.ts';
@@ -19,7 +24,7 @@ import { carts, couponUses, orderEvents, orderItems, orders, payments, refunds }
 import type { OrderAddress } from '../schema.ts';
 import { heldBy, placedBy, readCart, type Holder } from './cart.ts';
 import { readCartCoupon } from './coupons.ts';
-import { listZones } from './delivery.ts';
+import { readDelivery } from './delivery.ts';
 import { addJob, tellOwners } from './jobs.ts';
 
 export type Order = typeof orders.$inferSelect;
@@ -31,15 +36,26 @@ const record = (tx: Db, orderId: string, status: OrderStatus, reason: OrderReaso
   tx.insert(orderEvents).values({ orderId, status, reason });
 
 /** The order must be locked. Every move goes through here, so each one is allowed and written down. */
-async function move(tx: Db, order: OrderKey, to: OrderStatus, reason: OrderReason) {
+async function move(
+  tx: Db,
+  order: OrderKey,
+  to: OrderStatus,
+  reason: OrderReason,
+  also: Partial<typeof orders.$inferInsert> = {},
+) {
   if (!canMove(order.status, to)) throw new Error(`An order cannot go from ${order.status} to ${to}`);
-  await tx.update(orders).set({ status: to }).where(eq(orders.id, order.id));
+  // It has what it was waiting for, so the timed job leaves it alone from now on.
+  const settled = { checkAt: null, remindAt: null };
+  await tx
+    .update(orders)
+    .set({ ...settled, ...also, status: to })
+    .where(eq(orders.id, order.id));
   await record(tx, order.id, to, reason);
 }
 
-/** Gives the pieces and the coupon back. The order must be locked and unpaid. */
-async function expire(tx: Db, order: OrderKey, reason: OrderReason) {
-  await move(tx, order, 'expired', reason);
+/** Gives the pieces and the coupon back. The order must be locked and neither paid nor confirmed. */
+async function close(tx: Db, order: OrderKey, reason: OrderReason) {
+  await move(tx, order, order.status === 'awaiting_payment' ? 'expired' : 'cancelled', reason);
   await lockStock(tx, sql`select variant_id from order_items where order_id = ${order.id}`);
   await tx.execute(sql`
     update stock s set reserved = s.reserved - i.quantity, updated_at = now()
@@ -47,12 +63,16 @@ async function expire(tx: Db, order: OrderKey, reason: OrderReason) {
   await tx.delete(couponUses).where(eq(couponUses.orderId, order.id));
 }
 
-export async function expireOrder(db: Db, id: string, reason: OrderReason): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for('update');
-    if (order?.status !== 'awaiting_payment') return false;
-    await expire(tx, order, reason);
-    return true;
+const lockOrder = async (tx: Db, id: string): Promise<Order | undefined> =>
+  (await tx.select().from(orders).where(eq(orders.id, id)).for('update'))[0];
+
+/** Closes an order whose time is up, unless it was paid or confirmed at the last moment. */
+export async function closeOrder(db: Db, id: string, reason: OrderReason): Promise<void> {
+  await db.transaction(async (tx) => {
+    const order = await lockOrder(tx, id);
+    if (order?.status === 'awaiting_payment' || order?.status === 'awaiting_confirmation') {
+      await close(tx, order, reason);
+    }
   });
 }
 
@@ -86,13 +106,14 @@ export type Placing = {
   key: string;
   email: string;
   address: OrderAddress;
+  method: PayMethod;
   /** What the shopper saw on the button. The order is only placed when it still costs that. */
   totalPaise: number;
 };
 export type PlaceResult =
   | { kind: 'placed'; order: Order }
   | { kind: 'changed'; cart: Cart }
-  | { kind: 'empty' | 'not_served' | 'too_small' | 'expired' };
+  | { kind: 'empty' | 'not_served' | 'too_small' | 'expired' | 'no_cash' | 'unconfirmed' };
 
 /** Keeps the pieces for the shopper and writes the order, in one step. Works out every price again. */
 export async function placeOrder(
@@ -109,7 +130,8 @@ export async function placeOrder(
     const [same] = await tx.select().from(orders).where(eq(orders.requestKey, input.key));
     if (same) {
       const mine = JSON.stringify(holderOf(same)) === JSON.stringify(holder);
-      return mine && same.status !== 'expired' ? { kind: 'placed', order: same } : { kind: 'expired' };
+      const isOver = same.status === 'expired' || same.status === 'cancelled';
+      return mine && !isOver ? { kind: 'placed', order: same } : { kind: 'expired' };
     }
 
     // One unpaid order at a time: someone who goes back and changes the cart must not wait for
@@ -128,20 +150,28 @@ export async function placeOrder(
       sql`select variant_id from cart_items where cart_id = ${held.id}
         union select variant_id from order_items where order_id = any(${sql.param(unpaid.map(({ id }) => id))}::uuid[])`,
     );
-    for (const order of unpaid) await expire(tx, order, 'replaced');
+    for (const order of unpaid) await close(tx, order, 'replaced');
 
     const { items } = (await readCart(tx, holder))!;
     if (!items.length) return { kind: 'empty' };
-    const { email, address } = input;
+    const { email, address, method } = input;
+    const isCash = method === 'cash';
     const person = { userId: 'userId' in holder ? holder.userId : null, email };
     const coupon = held.couponId ? await readCartCoupon(tx, held.couponId, person) : null;
-    const cart = workOutCart(items, address.pincode, await listZones(tx), coupon, now);
+    const { zones, cash: rule } = await readDelivery(tx);
+    const cart = workOutCart(items, address.pincode, zones, coupon, now);
     if (cart.delivery.status !== 'served') return { kind: 'not_served' };
-    if (!cart.lines.length || cart.totalPaise !== input.totalPaise) return { kind: 'changed', cart };
-    if (cart.totalPaise > 0 && cart.totalPaise < leastPaymentPaise) return { kind: 'too_small' };
+    const cash = cashFor(rule, cart);
+    const cashFeePaise = isCash ? cash.feePaise : 0;
+    const totalPaise = cart.totalPaise + cashFeePaise;
+    if (!cart.lines.length || totalPaise !== input.totalPaise) return { kind: 'changed', cart };
+    if (isCash) {
+      if (cash.problem) return { kind: 'no_cash' };
+      if ((await countUnconfirmed(tx, holder, email)) >= mostUnconfirmed) return { kind: 'unconfirmed' };
+    } else if (totalPaise > 0 && totalPaise < leastPaymentPaise) return { kind: 'too_small' };
 
     const discountPaise = cart.coupon?.discountPaise ?? 0;
-    const isFree = cart.totalPaise === 0;
+    const isFree = totalPaise === 0;
     const minutes = (count: number) => new Date(now + count * 60_000);
     const [order] = await tx
       .insert(orders)
@@ -150,16 +180,27 @@ export async function placeOrder(
         requestKey: input.key,
         email,
         address,
-        status: isFree ? 'confirmed' : 'awaiting_payment',
+        method,
+        status: isCash ? 'awaiting_confirmation' : isFree ? 'confirmed' : 'awaiting_payment',
         itemsPaise: cart.itemsPaise,
         discountPaise,
         deliveryPaise: cart.delivery.chargePaise,
-        totalPaise: cart.totalPaise,
+        cashFeePaise,
+        totalPaise,
         couponCode: discountPaise ? cart.coupon!.code : null,
         daysMin: cart.delivery.daysMin,
         daysMax: cart.delivery.daysMax,
-        payBy: minutes(holdMinutes),
-        checkAt: minutes(firstCheckMinutes),
+        ...(isCash
+          ? {
+              payBy: minutes(0),
+              confirmBy: minutes(cash.confirmHours * 60),
+              remindAt: minutes(cash.confirmHours * 30),
+              checkAt: minutes(cash.confirmHours * 30),
+            }
+          : {
+              payBy: minutes(holdMinutes),
+              checkAt: isFree ? null : minutes(firstCheckMinutes),
+            }),
       })
       .returning();
     const shares = splitDiscount(
@@ -182,17 +223,65 @@ export async function placeOrder(
         .values({ orderId: order!.id, couponId: held.couponId!, userId: person.userId, email });
     }
     await record(tx, order!.id, order!.status, isFree ? 'nothing_to_pay' : 'placed');
-    if (isFree) await emptyCart(tx, holder, order!.id);
+    // An order in cash is made now. One to be paid online is made once the money is there.
+    if (isFree || isCash) await emptyCart(tx, holder, order!.id);
+    if (isCash) await addCashEmail(tx, order!.id, false);
     return { kind: 'placed', order: order! };
   });
+}
+
+/** By the same person or browser, or with the same email. */
+async function countUnconfirmed(tx: Db, holder: Holder, email: string): Promise<number> {
+  const theirs = or(placedBy(holder), eq(orders.email, email));
+  return tx.$count(orders, and(eq(orders.status, 'awaiting_confirmation'), theirs));
+}
+
+/* Cash on delivery */
+
+/** The name of the work, so that the email can go out at once. */
+export const cashEmailKey = (id: string, isReminder: boolean) => `cash${isReminder ? '-reminder' : ''}:${id}`;
+
+export const addCashEmail = (tx: Db, orderId: string, isReminder: boolean) =>
+  addJob(tx, cashEmailKey(orderId, isReminder), { type: 'cash_email', content: { orderId, isReminder } });
+
+/** Once for each order. */
+export async function remind(db: Db, id: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const order = await lockOrder(tx, id);
+    if (order?.status !== 'awaiting_confirmation' || !order.remindAt) return;
+    await tx.update(orders).set({ remindAt: null }).where(eq(orders.id, id));
+    await addCashEmail(tx, id, true);
+  });
+}
+
+/** The shopper pressed the button behind the link. Pressing it again, or too late, changes nothing. */
+export async function confirmCash(db: Db, id: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const order = await lockOrder(tx, id);
+    if (order?.status !== 'awaiting_confirmation') return;
+    // They may have tried to pay online a moment ago, and that money can still arrive.
+    const canStillBePaid =
+      order.razorpayOrderId && Date.now() < order.payBy.getTime() + latePaymentMinutes * 60_000;
+    await move(tx, order, 'confirmed', 'cash_confirmed', { checkAt: canStillBePaid ? order.checkAt : null });
+  });
+}
+
+/** Opens a time in which a cash order can be paid online. Its pieces are kept as before. */
+export async function openForPayment(db: Db, id: string, razorpayOrderId: string): Promise<Order> {
+  await db.execute(sql`
+    update orders set razorpay_order_id = coalesce(razorpay_order_id, ${razorpayOrderId}),
+      pay_by = case when status = 'confirmed' then now() + make_interval(mins => ${holdMinutes})
+        else least(now() + make_interval(mins => ${holdMinutes}), confirm_by) end,
+      check_at = least(check_at, now() + make_interval(mins => ${firstCheckMinutes}))
+    where id = ${id} and method = 'cash' and status in ('awaiting_confirmation', 'confirmed')`);
+  return (await readOrder(db, id))!;
 }
 
 /** Two requests may both have asked Razorpay. The first answer counts, and both get that one. */
 export async function setRazorpayOrder(db: Db, id: string, razorpayOrderId: string): Promise<Order> {
   await db.execute(sql`
     update orders set razorpay_order_id = ${razorpayOrderId} where id = ${id} and razorpay_order_id is null`);
-  const [order] = await db.select().from(orders).where(eq(orders.id, id));
-  return order!;
+  return (await readOrder(db, id))!;
 }
 
 /* Paying */
@@ -235,7 +324,12 @@ export async function settlePayment(db: Db, payment: Payment): Promise<Settled> 
     if (!first) return 'known';
     if (status === 'failed') return 'failed';
 
-    const isRight = payment.currency === 'INR' && amountPaise === order!.totalPaise;
+    const isRight = payment.currency === 'INR' && amountPaise === onlinePrice(order!);
+    const isCash = order!.method === 'cash';
+    /** What changes when an order in cash is paid online: the charge for cash goes. */
+    const online = isCash
+      ? { method: 'online' as const, cashFeePaise: 0, totalPaise: onlinePrice(order!), confirmBy: null }
+      : {};
     if (order!.status === 'awaiting_payment') {
       if (!isRight) {
         await move(tx, order!, 'held', 'wrong_amount');
@@ -253,20 +347,35 @@ export async function settlePayment(db: Db, payment: Payment): Promise<Settled> 
       return 'confirmed';
     }
 
-    let reason: RefundReason = 'paid_twice';
-    if (order!.status === 'expired') {
+    if (isCash && isRight && order!.status === 'awaiting_confirmation') {
+      await move(tx, order!, 'confirmed', 'paid', online);
+      return 'confirmed';
+    }
+    if (isCash && isRight && order!.status === 'confirmed') {
+      // The courier must not ask for the money again.
+      await tx
+        .update(orders)
+        .set({ ...online, checkAt: null })
+        .where(eq(orders.id, order!.id));
+      await record(tx, order!.id, 'confirmed', 'paid');
+      return 'confirmed';
+    }
+
+    let reason: RefundReason = isRight || !isCash ? 'paid_twice' : 'wrong_amount';
+    if (order!.status === 'expired' || order!.status === 'cancelled') {
       const again = await hasOrderedAgain(tx, order!);
       if (isRight && !again && (await reserveAgain(tx, order!.id))) {
-        await move(tx, order!, 'confirmed', 'paid_late');
+        await move(tx, order!, 'confirmed', 'paid_late', online);
         // The shopper paid the lower price, so the coupon counts as used, even beyond its limit.
         await tx.execute(sql`
           insert into coupon_uses (order_id, coupon_id, user_id, email)
           select o.id, c.id, o.user_id, o.email from orders o join coupons c on c.code = o.coupon_code
           where o.id = ${order!.id}`);
-        await emptyCart(tx, holder, order!.id);
+        // The cart was emptied when a cash order was placed. What is in it now is something new.
+        if (!isCash) await emptyCart(tx, holder, order!.id);
         return 'confirmed';
       }
-      reason = again ? 'ordered_again' : 'sold_out';
+      reason = !isRight ? 'wrong_amount' : again ? 'ordered_again' : 'sold_out';
     }
     const [refund] = await tx
       .insert(refunds)
@@ -288,7 +397,7 @@ async function hasOrderedAgain(tx: Db, order: Order): Promise<boolean> {
       and(
         placedBy(holder),
         sql`${orders.createdAt} > ${order.createdAt}`,
-        sql`${orders.status} not in ('awaiting_payment', 'expired')`,
+        sql`${orders.status} not in ('awaiting_payment', 'expired', 'cancelled')`,
       ),
     )
     .limit(1);
@@ -305,26 +414,26 @@ async function reserveAgain(tx: Db, orderId: string): Promise<boolean> {
   return true;
 }
 
-/* Unpaid orders */
+/* Orders that wait for something */
 
-/** Orders to ask Razorpay about: 5 minutes after they were placed, and again before they expire. */
+/** Orders to look at now: to ask Razorpay about, to remind someone of, or to close. */
 export async function dueOrders(db: Db, most: number): Promise<Order[]> {
   return db
     .select()
     .from(orders)
-    .where(and(eq(orders.status, 'awaiting_payment'), sql`${orders.checkAt} <= now()`))
+    .where(sql`${orders.checkAt} <= now()`)
     .orderBy(orders.checkAt)
     .limit(most);
 }
 
-export const setCheck = (db: Db, id: string, checkAt: Date) =>
+export const setCheck = (db: Db, id: string, checkAt: Date | null) =>
   db.update(orders).set({ checkAt }).where(eq(orders.id, id));
 
-/** Nobody paid for these, so there is no reason to keep someone's name and address. */
+/** Nobody paid for these or wanted them, so there is no reason to keep someone's name and address. */
 export async function deleteOldOrders(db: Db): Promise<number> {
   const deleted = await db.execute(sql`
     with old as (
-      select id from orders where status = 'expired' and updated_at < now() - interval '90 days'
+      select id from orders where status in ('expired', 'cancelled') and updated_at < now() - interval '90 days'
       and not exists (select from payments p where p.order_id = orders.id and p.status = 'paid')
     ), tries as (delete from payments using old where payments.order_id = old.id)
     delete from orders using old where orders.id = old.id`);
@@ -391,6 +500,17 @@ const openTo = (visitor: Visitor): SQL =>
         eq(orders.tokenHash, visitor.tokenHash),
         sql`${orders.createdAt} > now() - make_interval(hours => ${guestOrderHours})`,
       )!;
+
+export async function readOrder(db: Db, id: string): Promise<Order | null> {
+  const [order] = await db.select().from(orders).where(eq(orders.id, id));
+  return order ?? null;
+}
+
+/** For whoever has the link from the email. The key in it must be checked. */
+export async function findOrderByNumber(db: Db, number: string): Promise<Order | null> {
+  const [order] = await db.select().from(orders).where(eq(orders.number, number));
+  return order ?? null;
+}
 
 export async function findOrder(db: Db, visitor: Visitor, number: string): Promise<Order | null> {
   const [order] = await db

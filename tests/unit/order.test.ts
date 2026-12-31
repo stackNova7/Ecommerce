@@ -6,8 +6,8 @@ import {
   isNotification,
   PaymentEntity,
   razorpayFrom,
-  sign,
 } from '../../src/services/razorpay.ts';
+import { sign } from '../../src/services/signature.ts';
 
 const laptop = { APP_ENV: 'local', SITE_URL: 'http://localhost:4321' };
 const keys = (id: string) => ({
