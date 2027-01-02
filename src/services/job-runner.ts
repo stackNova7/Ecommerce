@@ -2,6 +2,7 @@ import type { Db } from '../db/client.ts';
 import { failJob, finishJob, mostTries, takeJobs, tellOwners, type TakenJob } from '../db/queries/jobs.ts';
 import { t } from '../i18n/index.ts';
 import type { Settings } from '../settings.ts';
+import { sendComplaintEmail } from './complaint-emails.ts';
 import { sendEmail } from './email.ts';
 import { logError } from './log.ts';
 import {
@@ -31,6 +32,8 @@ function work(db: Db, settings: Settings, job: TakenJob): Promise<unknown> {
       return sendCancelledEmail(db, settings, job.content.orderId);
     case 'return_email':
       return sendReturnEmail(db, settings, job.content.returnId, job.content.status);
+    case 'complaint_email':
+      return sendComplaintEmail(db, settings, job.content.complaintId, job.content.messageId);
   }
 }
 

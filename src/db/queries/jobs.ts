@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
+import type { StaffRole } from '../../auth/viewer.ts';
 import type { ReturnStatus } from '../../domain/returns.ts';
 import type { Db } from '../client.ts';
 import { jobs } from '../schema.ts';
@@ -12,7 +13,8 @@ export type Job =
   | { type: 'confirmation_email'; content: { orderId: string; isPaidLater: boolean } }
   | { type: 'sent_email'; content: { orderId: string } }
   | { type: 'cancelled_email'; content: { orderId: string } }
-  | { type: 'return_email'; content: { returnId: string; status: ReturnStatus } };
+  | { type: 'return_email'; content: { returnId: string; status: ReturnStatus } }
+  | { type: 'complaint_email'; content: { complaintId: string; messageId: string } };
 export type TakenJob = Job & { id: string; key: string; attempts: number };
 
 /** Minutes to wait after each try that fails. After the last one the job stays for the owner. */
@@ -27,14 +29,24 @@ export async function addJob(tx: Db, key: string, job: Job) {
     .onConflictDoNothing({ target: jobs.key });
 }
 
-/** One email to each owner. */
-export async function tellOwners(tx: Db, key: string, subject: string, text: string) {
+/** One email to each staff member with one of these roles. */
+export async function tellStaff(
+  tx: Db,
+  roles: readonly StaffRole[],
+  key: string,
+  subject: string,
+  text: string,
+) {
   const { rows } = await tx.execute<{ email: string }>(sql`
-    select u.email from staff_roles s join users u on u.id = s.user_id where s.role = 'owner'`);
+    select u.email from staff_roles s join users u on u.id = s.user_id
+    where s.role = any(${sql.param([...roles])}::text[])`);
   for (const { email } of rows) {
     await addJob(tx, `${key}:${email}`, { type: 'email', content: { to: email, subject, text } });
   }
 }
+
+export const tellOwners = (tx: Db, key: string, subject: string, text: string) =>
+  tellStaff(tx, ['owner'], key, subject, text);
 
 /** Takes work that is due. If this run dies half way, the job simply comes up again later. */
 export async function takeJobs(db: Db, most: number, key?: string): Promise<TakenJob[]> {

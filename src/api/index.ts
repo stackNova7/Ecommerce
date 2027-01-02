@@ -4,6 +4,7 @@ import { withDb } from '../db/client.ts';
 import { readDelivery } from '../db/queries/delivery.ts';
 import { logError } from '../services/log.ts';
 import { adminBusiness } from './admin-business.ts';
+import { adminComplaints } from './admin-complaints.ts';
 import { adminCoupons } from './admin-coupons.ts';
 import { adminDelivery } from './admin-delivery.ts';
 import { adminOrders } from './admin-orders.ts';
@@ -11,6 +12,7 @@ import { adminReturns } from './admin-returns.ts';
 import { admin, laptopPhotos } from './admin.ts';
 import { cart } from './cart.ts';
 import { checkout } from './checkout.ts';
+import { complaints } from './complaints.ts';
 import { problem } from './errors.ts';
 import { laptopRazorpay } from './laptop-razorpay.ts';
 import { login } from './login.ts';
@@ -48,6 +50,7 @@ api.get('/delivery/zones', async (c) => {
 api.route('/', shopper);
 api.route('/', checkout);
 api.route('/', orders);
+api.route('/complaints', complaints);
 api.route('/cart', cart);
 api.route('/login', login);
 // Google sends people back here. The login library checks the answer and signs them in.
@@ -62,6 +65,7 @@ api.route('/admin', adminCoupons);
 api.route('/admin', adminBusiness);
 api.route('/admin', adminOrders);
 api.route('/admin', adminReturns);
+api.route('/admin', adminComplaints);
 api.route('/photos', laptopPhotos);
 
 api.all('*', (c) => problem(c, 404, 'notFoundTitle'));

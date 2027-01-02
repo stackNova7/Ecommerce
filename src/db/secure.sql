@@ -29,4 +29,7 @@ begin
   revoke update, delete on public.invoices from zuno_app;
   grant update (cancelled_at) on public.invoices to zuno_app;
   revoke update, delete on public.credit_notes from zuno_app;
+
+  -- What was said in a complaint stays as it was said.
+  revoke update on public.complaint_messages from zuno_app;
 end $$;

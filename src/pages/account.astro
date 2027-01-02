@@ -6,6 +6,7 @@ import ProductCard from '../components/ProductCard.astro';
 import { findViewer } from '../auth/viewer.ts';
 import { withDb } from '../db/client.ts';
 import { listAddresses } from '../db/queries/addresses.ts';
+import { listMyComplaints } from '../db/queries/complaints.ts';
 import { listOrders } from '../db/queries/orders.ts';
 import { listSaved } from '../db/queries/saved.ts';
 import { formatRupees } from '../domain/money.ts';
@@ -16,10 +17,11 @@ import { settings } from '../server.ts';
 
 const viewer = await findViewer(settings, Astro.request.headers);
 if (!viewer) return Astro.redirect('/login?next=/account');
-const { saved, addresses, orders } = await withDb(settings.DB, async (db) => ({
+const { saved, addresses, orders, complaints } = await withDb(settings.DB, async (db) => ({
   saved: await listSaved(db, viewer.id),
   addresses: await listAddresses(db, viewer.id),
   orders: await listOrders(db, { userId: viewer.id, email: viewer.email }),
+  complaints: await listMyComplaints(db, viewer),
 }));
 Astro.response.headers.set('cache-control', 'private, no-store');
 ---
@@ -56,6 +58,27 @@ Astro.response.headers.set('cache-control', 'private, no-store');
         <p class="soft">{t('account.empty')}</p>
       )}
     </section>
+
+    {complaints.length > 0 && (
+      <section aria-labelledby="complaints-title">
+        <h2 id="complaints-title">{t('account.complaints')}</h2>
+        <ul class="orders">
+          {complaints.map((one) => (
+            <li>
+              <a href={`/complaints/${one.number}`}>{t(`complaint.topic.${one.topic}`)}</a>
+              <span class="soft">
+                {one.number}, {shortDate(one.sentAt)}
+              </span>
+              <span class="soft">
+                {t(
+                  `complaint.status.${one.status === 'solved' ? 'solved' : one.isAnswered ? 'answered' : 'waiting'}`,
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
 
     <section aria-labelledby="addresses-title">
       <h2 id="addresses-title">{t('address.title')}</h2>

@@ -4,7 +4,7 @@
 
 A general store for India: many product types, one seller at launch, prices in rupees, delivery by pincode. It uses free services only.
 
-**Status:** the foundation and the catalogue (stages 1 and 2 of 7) run on a laptop. So does stage 3, from the cart to the invoice, with a stand-in for Razorpay. Of stage 4, orders can be packed, sent, cancelled, returned and paid back, online or by UPI for cash orders. Nothing is online yet.
+**Status:** the foundation and the catalogue (stages 1 and 2 of 7) run on a laptop. So does stage 3, from the cart to the invoice, with a stand-in for Razorpay. Of stage 4, orders can be packed, sent, cancelled, returned and paid back, online or by UPI for cash orders. Customers can complain, and the store sees by when it has to answer. Nothing is online yet.
 
 | File                                         | What it holds                                                  |
 | -------------------------------------------- | -------------------------------------------------------------- |

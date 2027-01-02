@@ -15,6 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { complaintStatuses, complaintTopics } from '../domain/complaint.ts';
 import type { CreditNoteContent, InvoiceContent } from '../domain/invoice.ts';
 import { orderReasons, orderStatuses, payMethods, refundReasons } from '../domain/order.ts';
 import { photoKinds } from '../domain/packing.ts';
@@ -805,6 +806,58 @@ export const counters = pgTable('counters', {
   /** The last one that was given out. */
   value: integer('value').notNull(),
 });
+
+/* Complaints */
+
+export const complaints = pgTable(
+  'complaints',
+  {
+    id: id(),
+    seq: integer('seq').notNull().generatedAlwaysAsIdentity(),
+    /** Made like the number of an order. */
+    number: text('number')
+      .notNull()
+      .unique()
+      .generatedAlwaysAs(sql`'C' || lpad(((seq::bigint * 61803399 + 27182818) % 100000000)::text, 8, '0')`),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** The one they signed in with, so it is theirs. */
+    email: text('email').notNull(),
+    orderId: uuid('order_id').references(() => orders.id, { onDelete: 'set null' }),
+    topic: text('topic', { enum: complaintTopics }).notNull(),
+    status: text('status', { enum: complaintStatuses }).notNull().default('open'),
+    acknowledgeBy: time('acknowledge_by').notNull(),
+    /** When somebody from the store first answered. */
+    acknowledgedAt: time('acknowledged_at'),
+    resolveBy: time('resolve_by').notNull(),
+    solvedAt: time('solved_at'),
+    /** When someone was last told that time is running out. */
+    warnedAt: time('warned_at'),
+    ...stamps,
+  },
+  (t) => [
+    index('complaints_user').on(t.userId),
+    index('complaints_email').on(t.email),
+    index('complaints_order').on(t.orderId),
+    index('complaints_status').on(t.status, t.resolveBy),
+    check('complaints_solved', sql`(${t.status} = 'solved') = (${t.solvedAt} is not null)`),
+  ],
+);
+
+/** What was written, by either side. Nothing is changed afterwards. */
+export const complaintMessages = pgTable(
+  'complaint_messages',
+  {
+    id: id(),
+    complaintId: uuid('complaint_id')
+      .notNull()
+      .references(() => complaints.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    isStaff: boolean('is_staff').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('complaint_messages_complaint').on(t.complaintId, t.createdAt)],
+);
 
 /* Running the store */
 

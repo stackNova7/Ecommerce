@@ -1,0 +1,45 @@
+---
+import { findViewer } from '../../auth/viewer.ts';
+import ComplaintForm from '../../components/complaints/ComplaintForm.tsx';
+import { withDb } from '../../db/client.ts';
+import { listOrders } from '../../db/queries/orders.ts';
+import { shortDate } from '../../domain/price-history.ts';
+import { t } from '../../i18n/index.ts';
+import Store from '../../layouts/Store.astro';
+import { settings } from '../../server.ts';
+
+const viewer = await findViewer(settings, Astro.request.headers);
+if (!viewer) {
+  return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`);
+}
+Astro.response.headers.set('cache-control', 'private, no-store');
+const list = await withDb(settings.DB, (db) => listOrders(db, { userId: viewer.id, email: viewer.email }));
+const orders = list.map(({ number, placedAt, firstName }): [string, string] => [
+  number,
+  `${number}, ${shortDate(placedAt.getTime())}, ${firstName}`,
+]);
+const wanted = Astro.url.searchParams.get('order') ?? '';
+const order = orders.some(([number]) => number === wanted) ? wanted : '';
+---
+
+<Store title={t('complaint.newTitle')}>
+  <div class="wrap page">
+    <h1>{t('complaint.newTitle')}</h1>
+    <p class="soft lead">
+      {t('complaint.lead')} {t('complaint.signedIn', { email: viewer.email })}
+    </p>
+    <ComplaintForm client:only="react" {...{ orders, order }}>
+      <p slot="fallback" class="soft">
+        {t('order.loading')}
+      </p>
+    </ComplaintForm>
+  </div>
+</Store>
+
+<style>
+  .lead {
+    max-width: 62ch;
+    margin-block: 14px 36px;
+    overflow-wrap: anywhere;
+  }
+</style>

@@ -324,6 +324,11 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
           cancel={() => void cancel()}
         />
       )}
+      <p>
+        <a className="more" href={`/complaints/new?order=${order.number}`}>
+          {t('order.complain')}
+        </a>
+      </p>
       <OrderDetails order={order} />
     </div>
   );

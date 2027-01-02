@@ -24,9 +24,11 @@ const lead = t(
       ? 'login.staffAgain'
       : next.startsWith('/orders/')
         ? 'login.order'
-        : next === '/account'
-          ? 'login.account'
-          : 'login.lead',
+        : next.startsWith('/complaints/')
+          ? 'login.complaint'
+          : next === '/account'
+            ? 'login.account'
+            : 'login.lead',
 );
 const personKey = settings.TURNSTILE_SITE_KEY || null;
 ---

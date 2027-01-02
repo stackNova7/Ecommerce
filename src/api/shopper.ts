@@ -13,7 +13,7 @@ import { problem } from './errors.ts';
 import { body, Email, idOf, visitorAddress } from './input.ts';
 import type { ApiEnv } from './types.ts';
 
-const signedIn = defineMiddleware<ApiEnv>(async (c, next) => {
+export const signedIn = defineMiddleware<ApiEnv>(async (c, next) => {
   const viewer = await findViewer(c.env, c.req.raw.headers);
   if (!viewer) return problem(c, 401, 'signIn');
   c.set('viewer', viewer);

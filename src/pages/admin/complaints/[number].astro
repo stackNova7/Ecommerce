@@ -1,0 +1,23 @@
+---
+import { openAdmin } from '../../../auth/admin-page.ts';
+import ComplaintDesk from '../../../components/admin/ComplaintDesk.tsx';
+import { withDb } from '../../../db/client.ts';
+import { readComplaint } from '../../../db/queries/complaints.ts';
+import { t } from '../../../i18n/index.ts';
+import Admin from '../../../layouts/Admin.astro';
+import { settings } from '../../../server.ts';
+
+const viewer = await openAdmin(Astro, 'owner', 'support');
+if (viewer instanceof Response) return viewer;
+const number = Astro.params.number!;
+const one = await withDb(settings.DB, (db) => readComplaint(db, { number }));
+if (!one) return Astro.rewrite('/404');
+---
+
+<Admin title={t('complaint.title', { number })} role={viewer.role}>
+  <ComplaintDesk client:only="react" first={one}>
+    <p slot="fallback" class="soft">
+      {t('order.loading')}
+    </p>
+  </ComplaintDesk>
+</Admin>

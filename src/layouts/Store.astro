@@ -84,7 +84,12 @@ const address = new URL(Astro.url.pathname, settings.SITE_URL).href;
           </div>
           <div>
             <dt>{t('footer.grievance')}</dt>
-            <dd>{t('footer.grievanceText')}</dd>
+            <dd>
+              {t('footer.grievanceText')}
+              <div class="links">
+                <a href="/complaints/new">{t('footer.complain')}</a>
+              </div>
+            </dd>
           </div>
         </dl>
       </div>

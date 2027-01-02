@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { t } from '../i18n/index.ts';
+import { endOfDay, indiaAhead } from './dates.ts';
 import { needed, optional } from './fields.ts';
 import type { PayMethod } from './order.ts';
 
@@ -54,10 +55,6 @@ export const isFault = (reason: ReturnReason) => (faults as readonly ReturnReaso
 
 export const returnDays = 7;
 const day = 86_400_000;
-const indiaAhead = 5.5 * 3_600_000;
-/** The last moment of a day in India, some days after `time`. */
-const endOfDay = (time: number, days: number) =>
-  (Math.floor((time + indiaAhead) / day) + days + 1) * day - indiaAhead - 1;
 
 /** Until when something can be sent back: the whole of the seventh day counts. */
 export const returnBy = (deliveredAt: number) => endOfDay(deliveredAt, returnDays);

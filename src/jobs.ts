@@ -1,5 +1,6 @@
 import { withDb, type Db } from './db/client.ts';
 import { deleteOldCarts } from './db/queries/cart.ts';
+import { warnAboutComplaints } from './db/queries/complaints.ts';
 import { deleteOldOrders } from './db/queries/orders.ts';
 import { deleteOldUpi, remindAboutUpi } from './db/queries/refunds.ts';
 import { runJobs } from './services/job-runner.ts';
@@ -28,6 +29,7 @@ export async function everyMinute(settings: Settings, now: Date) {
     if (now.getUTCMinutes() === 15) {
       await run('refunds', () => followRefunds(db, settings));
       await run('missing UPI IDs', remindAboutUpi);
+      await run('complaints', () => warnAboutComplaints(db, settings.SITE_URL));
     }
     if (isNight(now)) {
       await run('old carts', deleteOldCarts);

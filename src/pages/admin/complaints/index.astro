@@ -1,0 +1,70 @@
+---
+import '../../../components/admin/orders.css';
+import { openAdmin } from '../../../auth/admin-page.ts';
+import { withDb } from '../../../db/client.ts';
+import { countComplaints, listComplaints, type ComplaintRow } from '../../../db/queries/complaints.ts';
+import { complaintGroups } from '../../../domain/complaint.ts';
+import { shortDate } from '../../../domain/price-history.ts';
+import { t } from '../../../i18n/index.ts';
+import Admin from '../../../layouts/Admin.astro';
+import { settings } from '../../../server.ts';
+
+const viewer = await openAdmin(Astro, 'owner', 'support');
+if (viewer instanceof Response) return viewer;
+const wanted = Astro.url.searchParams.get('group');
+const group = complaintGroups.find((name) => name === wanted) ?? 'to_answer';
+const { rows, counts } = await withDb(settings.DB, async (db) => ({
+  rows: await listComplaints(db, group),
+  counts: await countComplaints(db),
+}));
+
+const now = Date.now();
+/** The next thing that is due. */
+function due({ status, solvedAt, acknowledgedAt, acknowledgeBy, resolveBy }: ComplaintRow): string {
+  if (status === 'solved') return t('complaints.solvedAt', { date: shortDate(solvedAt!) });
+  const date = shortDate(acknowledgedAt ? resolveBy : acknowledgeBy);
+  if (acknowledgedAt) return t(now > resolveBy ? 'complaints.solveLate' : 'complaints.solveBy', { date });
+  return t(now > acknowledgeBy ? 'complaints.answerLate' : 'complaints.answerBy', { date });
+}
+---
+
+<Admin title={t('admin.complaints')} role={viewer.role}>
+  <div class="queue">
+    <nav aria-label={t('complaints.groups')}>
+      {complaintGroups.map((name) => (
+        <a href={`?group=${name}`} aria-current={name === group ? 'page' : undefined}>
+          {t(`complaints.group.${name}`)} <span class="numbers">{counts[name]}</span>
+        </a>
+      ))}
+    </nav>
+    {rows.length ? (
+      <ul>
+        {rows.map((row) => (
+          <li>
+            <div>
+              <a href={`/admin/complaints/${row.number}`}>{row.number}</a>
+              <p class="soft small">{t(`complaint.topic.${row.topic}`)}</p>
+            </div>
+            <div>
+              <p>{row.email}</p>
+              <p class="soft small">{t('complaints.received', { date: shortDate(row.sentAt) })}</p>
+            </div>
+            <p class="soft small beginning">{row.text}</p>
+            <p>{due(row)}</p>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="soft">{t('complaints.none')}</p>
+    )}
+  </div>
+</Admin>
+
+<style>
+  .beginning {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+</style>

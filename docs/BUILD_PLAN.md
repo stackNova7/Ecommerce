@@ -167,7 +167,7 @@ Money is a whole number of paise. Times are stored in UTC and shown in Indian ti
 | packing_photos | order, kind (open, sealed), Cloudinary id, who took it |
 | returns, return_items, return_events | order, reason, the customer's words and photos, status, answer, courier; item, quantity, condition, money back; new status, when, which staff member |
 | reviews | product, order item, rating, text, status |
-| complaints | number, order, text, acknowledge by, resolve by |
+| complaints, complaint_messages | number, customer, order, topic, answer by, solve by, when both happened; every message of both sides |
 | jobs | type, content, run at, attempts, last error, unique key |
 | dev_razorpay | Laptop only: what the stand-in for Razorpay remembers |
 | audit_log | who, what, before, after |
@@ -278,6 +278,15 @@ Photos from customers are private, like packing photos.
 3. A cash order ends there, because nothing was paid. What was paid online goes back by itself, with the delivery charge.
 4. The customer gets an email either way.
 
+### Complaints
+
+1. The link is at the bottom of every page and on every order. A complaint needs a sign-in, so that the copy and the answers go to an email that is really the customer's.
+2. The customer gets a number and a copy by email at once. The owner and support get an email too.
+3. The law gives 48 hours for a first answer and one month to solve it. Both dates are on the customer's page and in admin. Staff get an email one day before the first is over and three days before the second.
+4. Admin → Complaints shows whose turn it is and puts the next deadline first. When an answer needs time, one button says that somebody is working on it.
+5. Staff mark a complaint as solved with their last answer. If the customer writes again, it is open again, with at least seven days to solve it.
+6. Nobody can answer before they have read the newest message, and no message can be changed afterwards.
+
 ### When things go wrong
 
 | Problem | What the store does |
@@ -307,6 +316,7 @@ Photos from customers are private, like packing photos.
 | The customer of a cash order does not type a UPI ID | The return shows where to type it, and there is one reminder by email. The days for the refund count from when the store has the ID |
 | The UPI ID does not work | The owner says so, and the customer is asked by email to type it again |
 | The owner types the same UPI reference for two refunds | The second is refused, because each payment has its own number |
+| Two staff members answer a complaint at the same time | The first answer counts. The second is asked to read the newest message first |
 | Refund fails at Razorpay, at once or days later | It returns to the owner's list with its due date unchanged, and the owner gets an email |
 | Razorpay switches off notifications after 24 hours of failures | The 5-minute job still confirms orders, and the owner gets an email |
 
@@ -340,7 +350,7 @@ The free plan allows 5 timers per account. This uses 2, and the code decides wha
 | Razorpay | notifications | Razorpay, by signature |
 | Orders | list, read, packing photo, cancel, start return with photos, confirm cash order, pay it online instead, send its email again, invoice | Owner of the order, or a guest with an emailed code or link |
 | Account | addresses, wishlist, export data, delete account | User |
-| Complaints | create, read | Customer |
+| Complaints | create, read, write again | Signed-in customer |
 | Admin | products, stock, orders, packing photos, shipments, returns, refunds, coupons, delivery zones, business, customers, reports, staff, settings, log | Staff, by role |
 
 Every input is checked against a Zod schema. Errors return a short code and a message written for the shopper.
@@ -397,7 +407,7 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 - [x] Cancel, return, inspection, refund with due date
 - [x] Manual UPI refunds for cash orders
 - [x] Undelivered cash orders back into stock
-- [ ] Complaints with deadlines
+- [x] Complaints with deadlines
 - [ ] Reviews from verified buyers, and return facts on the product page once there are enough orders
 - [ ] Customers, staff roles, reports and the change log
 
