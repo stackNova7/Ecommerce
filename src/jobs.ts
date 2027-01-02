@@ -3,7 +3,7 @@ import { deleteOldCarts } from './db/queries/cart.ts';
 import { deleteOldOrders } from './db/queries/orders.ts';
 import { runJobs } from './services/job-runner.ts';
 import { logError } from './services/log.ts';
-import { checkDueOrders } from './services/payments.ts';
+import { checkDueOrders, followRefunds } from './services/payments.ts';
 import { sendStockAlerts } from './services/stock-alerts.ts';
 import type { Settings } from './settings.ts';
 
@@ -24,6 +24,7 @@ export async function everyMinute(settings: Settings, now: Date) {
     await run('orders that are due', () => checkDueOrders(db, settings));
     await run('waiting work', () => runJobs(db, settings));
     await run('stock alerts', () => sendStockAlerts(db, settings));
+    if (now.getUTCMinutes() === 15) await run('refunds', () => followRefunds(db, settings));
     if (isNight(now)) {
       await run('old carts', deleteOldCarts);
       await run('old orders', deleteOldOrders);

@@ -3,7 +3,7 @@ import { connect } from '../../scripts/database.ts';
 import { makeStaff } from '../../scripts/people.ts';
 import type { OrderView } from '../../src/services/order-page.ts';
 import { sign } from '../../src/services/signature.ts';
-import { connectRazorpay, errorOf, ownerUrl, site } from './helpers.ts';
+import { connectRazorpay, errorOf, notify, ownerUrl } from './helpers.ts';
 import {
   age,
   bottle,
@@ -235,17 +235,6 @@ describe('an unpaid order', () => {
 describe('notifications', () => {
   const news = (payment: object, event = 'payment.captured') =>
     JSON.stringify({ entity: 'event', event, payload: { payment: { entity: payment } } });
-  async function notify(raw: string, { secret = 'laptop', eventId = 'evt_1', signature = '' } = {}) {
-    return fetch(`${site}/api/razorpay/notifications`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-razorpay-signature': signature || (await sign(raw, secret)),
-        ...(eventId ? { 'x-razorpay-event-id': eventId } : {}),
-      },
-      body: raw,
-    });
-  }
   const entity = ({ payment }: Placed, part: object = {}) => ({
     id: 'pay_1',
     order_id: payment!.razorpayOrderId,

@@ -1,0 +1,24 @@
+---
+import { openAdmin } from '../../auth/admin-page.ts';
+import RefundList from '../../components/admin/RefundList.tsx';
+import { withDb } from '../../db/client.ts';
+import { listRefunds } from '../../db/queries/refunds.ts';
+import { t } from '../../i18n/index.ts';
+import Admin from '../../layouts/Admin.astro';
+import { settings } from '../../server.ts';
+
+const viewer = await openAdmin(Astro, 'owner');
+if (viewer instanceof Response) return viewer;
+const first = await withDb(settings.DB, async (db) => ({
+  waiting: await listRefunds(db, false),
+  sent: await listRefunds(db, true),
+}));
+---
+
+<Admin title={t('admin.refunds')} role={viewer.role}>
+  <RefundList client:only="react" first={first}>
+    <p slot="fallback" class="soft">
+      {t('refunds.loading')}
+    </p>
+  </RefundList>
+</Admin>

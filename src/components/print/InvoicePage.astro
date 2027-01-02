@@ -2,210 +2,36 @@
 import type { Invoice } from '../../domain/invoice.ts';
 import { fullDate } from '../../domain/dates.ts';
 import { formatRupees } from '../../domain/money.ts';
-import { nameWithOptions } from '../../domain/options.ts';
 import { t } from '../../i18n/index.ts';
-import Store from '../../layouts/Store.astro';
-import { AddressText } from '../account/AddressFields.tsx';
 import { Totals } from '../cart/Totals.tsx';
-import Sheet from './Sheet.astro';
+import Statement from './Statement.astro';
 
 type Props = { invoice: Invoice; back: string };
 const { invoice, back } = Astro.props;
 const { seller, order, buyer, lines, couponCode, ...money } = invoice.content;
 const payment =
   money.method === 'cash' ? 'invoice.cash' : money.totalPaise ? 'invoice.online' : 'invoice.nothing';
-const facts = [
-  [t('invoice.number'), invoice.number],
-  [t('invoice.date'), fullDate(invoice.issuedAt)],
-  [t('invoice.order'), order.number],
-  [t('invoice.payment'), t(payment)],
-];
 ---
 
-<Store title={t('invoice.title', { number: invoice.number })}>
-  <Sheet back={back}>
-    <div class="top">
-      <h1>{t('invoice.heading')}</h1>
-      <p class="brand">{t('brand.name')}</p>
-    </div>
-    <dl class="facts numbers">
-      {facts.map(([label, value]) => (
-        <div>
-          <dt class="soft small">{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
-    <div class="parties">
-      <section aria-labelledby="seller">
-        <h2 id="seller" class="soft small">
-          {t('invoice.seller')}
-        </h2>
-        <address>
-          <strong>{seller.legalName ?? seller.name}</strong>
-          <p class="lines">{seller.address ?? t('invoice.sellerMissing')}</p>
-        </address>
-      </section>
-      <section aria-labelledby="buyer">
-        <h2 id="buyer" class="soft small">
-          {t('invoice.buyer')}
-        </h2>
-        <address>
-          <AddressText address={buyer.address} />
-          <br />
-          {buyer.email}
-        </address>
-      </section>
-    </div>
-    <table class="items numbers">
-      <thead>
-        <tr class="soft small">
-          <th scope="col">{t('invoice.item')}</th>
-          <th scope="col" class="wide">
-            {t('invoice.quantity')}
-          </th>
-          <th scope="col" class="wide">
-            {t('invoice.price')}
-          </th>
-          <th scope="col">{t('invoice.amount')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {lines.map((line) => (
-          <tr>
-            <td>
-              {nameWithOptions(line)}
-              <span class="soft small">{line.sku}</span>
-              <span class="soft small narrow">
-                {t('invoice.each', { count: line.quantity, price: formatRupees(line.pricePaise) })}
-              </span>
-            </td>
-            <td class="wide">{line.quantity}</td>
-            <td class="wide">{formatRupees(line.pricePaise)}</td>
-            <td>{formatRupees(line.pricePaise * line.quantity)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-    <div class="sums">
-      <Totals
-        count={lines.reduce((sum, line) => sum + line.quantity, 0)}
-        itemsPaise={money.itemsPaise}
-        coupon={couponCode ? { code: couponCode, discountPaise: money.discountPaise } : null}
-        delivery={{ label: t('cart.delivery'), text: formatRupees(money.deliveryPaise) }}
-        cashFeePaise={money.cashFeePaise}
-        total={{ label: t('order.total'), paise: money.totalPaise }}
-      />
-    </div>
-  </Sheet>
-</Store>
-
-<style>
-  .top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px 24px;
-  }
-  h1 {
-    font-size: clamp(32px, 4vw, 44px);
-  }
-  .brand {
-    font-size: 25px;
-    font-weight: 600;
-    font-stretch: 112%;
-  }
-  .facts {
-    display: grid;
-    grid-template-columns: repeat(4, auto);
-    justify-content: space-between;
-    gap: 16px 24px;
-  }
-  .parties {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 28px 40px;
-  }
-  h2 {
-    margin-bottom: 6px;
-    font-weight: 400;
-    line-height: 1.5;
-    letter-spacing: 0;
-  }
-  h2.small {
-    font-size: 15px;
-  }
-  address {
-    font-style: normal;
-  }
-  address :global(strong) {
-    font-weight: 560;
-  }
-  .lines {
-    white-space: pre-line;
-  }
-  .items {
-    width: 100%;
-    border-collapse: collapse;
-  }
-  .items th {
-    padding: 0 0 10px 20px;
-    font-weight: 400;
-    text-align: right;
-  }
-  .items td {
-    padding: 14px 0 14px 20px;
-    border-top: 1px solid var(--line);
-    text-align: right;
-    vertical-align: top;
-  }
-  .items :is(th, td):first-child {
-    padding-left: 0;
-    text-align: left;
-  }
-  .items td span {
-    display: block;
-  }
-  .items tbody tr:last-child td {
-    border-bottom: 1px solid var(--line);
-  }
-  .items :is(th, td):not(:first-child) {
-    white-space: nowrap;
-  }
-  .items td .narrow {
-    display: none;
-  }
-  .sums {
-    justify-self: end;
-    width: min(100%, 360px);
-  }
-  @media (max-width: 620px) {
-    .facts {
-      grid-template-columns: minmax(0, 1fr);
-      justify-content: stretch;
-      gap: 8px;
-    }
-    .facts div {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 16px;
-    }
-    .parties {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .items .wide {
-      display: none;
-    }
-    .items td .narrow {
-      display: block;
-    }
-  }
-</style>
-
-<style is:global>
-  @page {
-    margin: 16mm;
-  }
-</style>
+<Statement
+  title={t('invoice.title', { number: invoice.number })}
+  heading={t('invoice.heading')}
+  facts={[
+    [t('invoice.number'), invoice.number],
+    [t('invoice.date'), fullDate(invoice.issuedAt)],
+    [t('invoice.order'), order.number],
+    [t('invoice.payment'), t(payment)],
+  ]}
+  amountLabel={t('invoice.amount')}
+  lines={lines.map((line) => ({ ...line, amountPaise: line.pricePaise * line.quantity }))}
+  {...{ seller, buyer, back }}
+>
+  <Totals
+    count={lines.reduce((sum, line) => sum + line.quantity, 0)}
+    itemsPaise={money.itemsPaise}
+    coupon={couponCode ? { code: couponCode, discountPaise: money.discountPaise } : null}
+    delivery={{ label: t('cart.delivery'), text: formatRupees(money.deliveryPaise) }}
+    cashFeePaise={money.cashFeePaise}
+    total={{ label: t('order.total'), paise: money.totalPaise }}
+  />
+</Statement>

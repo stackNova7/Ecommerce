@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Payment } from '../db/queries/orders.ts';
+import type { RazorpayRefund } from '../db/queries/refunds.ts';
 import { latePaymentMinutes } from '../domain/order.ts';
 import { isSigned } from './signature.ts';
 
@@ -137,20 +138,37 @@ export async function listRazorpayPayments(razorpay: Razorpay, razorpayOrderId: 
   return items.filter((payment) => payment !== null);
 }
 
+const BankNumber = z.string().max(60).nullish();
+/** A refund as Razorpay describes it, in answers and in notifications. */
+export const RefundEntity = z
+  .object({
+    id: z.string().min(1).max(60),
+    status: z.string().max(30),
+    /** Which of the three it is depends on how the customer paid. */
+    acquirer_data: z.object({ arn: BankNumber, rrn: BankNumber, utr: BankNumber }).nullish().catch(null),
+  })
+  .transform(({ id, status, acquirer_data: bank }): RazorpayRefund => ({
+    id,
+    status: status === 'processed' ? 'arrived' : status === 'failed' ? 'failed' : 'on_its_way',
+    reference: bank?.arn || bank?.rrn || bank?.utr || null,
+  }));
+
 /** Asking again with the same key never sends the money twice. */
 export async function sendRazorpayRefund(
   razorpay: Razorpay,
   refund: { key: string; paymentId: string; amountPaise: number; number: string },
-): Promise<string> {
-  const made = await ask(
+): Promise<RazorpayRefund> {
+  return ask(
     razorpay,
     `/payments/${encodeURIComponent(refund.paymentId)}/refund`,
-    Made,
+    RefundEntity,
     { amount: refund.amountPaise, speed: 'normal', receipt: refund.key, notes: { order: refund.number } },
     { 'x-refund-idempotency': refund.key },
   );
-  return made.id;
 }
+
+export const readRazorpayRefund = (razorpay: Razorpay, id: string): Promise<RazorpayRefund> =>
+  ask(razorpay, `/refunds/${encodeURIComponent(id)}`, RefundEntity);
 
 /** Whether what the browser brings back really comes from Razorpay, for this order. */
 export const isPaidResult = (

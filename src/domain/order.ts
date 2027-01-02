@@ -34,6 +34,8 @@ export const orderReasons = [
   'packed',
   'shipped',
   'delivered',
+  'cancelled_by_customer',
+  'cancelled_by_store',
 ] as const;
 export type OrderReason = (typeof orderReasons)[number];
 
@@ -44,6 +46,9 @@ export const refundReasons = [
   'wrong_amount',
   /** A cash order was paid online too late: its parcel already asked for cash. */
   'already_packed',
+  'cancelled',
+  'store_cancelled',
+  'returned',
 ] as const;
 export type RefundReason = (typeof refundReasons)[number];
 
@@ -53,13 +58,20 @@ const moves: Record<OrderStatus, readonly OrderStatus[]> = {
   awaiting_confirmation: ['confirmed', 'cancelled'],
   expired: ['confirmed'],
   cancelled: ['confirmed'],
-  held: [],
-  confirmed: ['packed'],
-  packed: ['shipped'],
+  held: ['cancelled'],
+  confirmed: ['packed', 'cancelled'],
+  packed: ['shipped', 'cancelled'],
   shipped: ['delivered'],
   delivered: [],
 };
 export const canMove = (from: OrderStatus, to: OrderStatus) => moves[from].includes(to);
+
+/**
+ * Until the parcel leaves. An order that waits for an online payment is not on the list, because it
+ * closes by itself within minutes.
+ */
+export const canCancel = (status: OrderStatus) =>
+  status === 'awaiting_confirmation' || status === 'confirmed' || status === 'packed';
 
 /** How long pieces are kept while someone pays, and when Razorpay is asked about it first. */
 export const holdMinutes = 15;

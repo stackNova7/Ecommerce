@@ -52,3 +52,14 @@ export async function fillAddress(page: Page) {
 }
 export const emailFor = (name: string, project: string) => `${name}-${project}-${Date.now()}@example.com`;
 export const numberOf = (page: Page) => /ZN\d{8}/.exec(page.url())![0];
+
+/** Buys a pair of mugs as a guest and answers with the number of the order. */
+export async function buy(page: Page, email: string) {
+  await goToCheckout(page);
+  await page.getByLabel('Email').fill(email);
+  await fillAddress(page);
+  await payButton(page).click();
+  await pressIn(page, 'Pay');
+  await expect(news(page)).toHaveText('Thank you, your order is confirmed');
+  return numberOf(page);
+}

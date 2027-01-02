@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 import { adminUrl } from '../../scripts/database.ts';
 import { api } from '../../src/api/index.ts';
 import type { ApiEnv } from '../../src/api/types.ts';
+import { sign } from '../../src/services/signature.ts';
 import type { Settings } from '../../src/settings.ts';
 
 /** Each worker has its own, so two test files can run at the same time. */
@@ -60,6 +61,19 @@ export function connectRazorpay(answer?: (path: string, options: RequestInit) =>
     if (origin !== site) throw new Error(`Tests must not call ${origin}`);
     const path = pathname.replace(/^\/api/, '');
     return answer?.(path, options) ?? request(path, options, {});
+  });
+}
+
+/** Razorpay tells the store something. */
+export async function notify(raw: string, { secret = 'laptop', eventId = 'evt_1', signature = '' } = {}) {
+  return fetch(`${site}/api/razorpay/notifications`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-razorpay-signature': signature || (await sign(raw, secret)),
+      ...(eventId ? { 'x-razorpay-event-id': eventId } : {}),
+    },
+    body: raw,
   });
 }
 

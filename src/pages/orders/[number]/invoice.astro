@@ -1,25 +1,12 @@
 ---
-import { linkFrom, pageVisitor } from '../../../api/visitor.ts';
+import { openShopperOrder } from '../../../auth/shopper-order.ts';
 import InvoicePage from '../../../components/print/InvoicePage.astro';
-import { withDb } from '../../../db/client.ts';
 import { readInvoice } from '../../../db/queries/invoices.ts';
-import { settings } from '../../../server.ts';
-import { findFor } from '../../../services/order-page.ts';
 
-// It opens for whoever may open the order.
-const number = Astro.params.number!;
-Astro.response.headers.set('cache-control', 'private, no-store');
-const { visitor, found, invoice } = await withDb(settings.DB, async (db) => {
-  const { headers } = Astro.request;
-  const visitor = await pageVisitor(db, settings, headers);
-  const found = await findFor(db, settings, { visitor, link: linkFrom(headers) }, number);
-  return { visitor, found, invoice: found && (await readInvoice(db, found.order.id)) };
-});
-if (!found) {
-  if (visitor && 'userId' in visitor) return Astro.rewrite('/404');
-  return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
-}
-if (!invoice) return Astro.redirect(`/orders/${number}`);
+const found = await openShopperOrder(Astro, (db, { order }) => readInvoice(db, order.id));
+if (found instanceof Response) return found;
+const back = `/orders/${found.number}`;
+if (!found.data) return Astro.redirect(back);
 ---
 
-<InvoicePage invoice={invoice} back={`/orders/${number}`} />
+<InvoicePage invoice={found.data} back={back} />

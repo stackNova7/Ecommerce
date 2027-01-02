@@ -343,12 +343,12 @@ describe('photos', () => {
       CLOUDINARY_KEY: 'key',
       CLOUDINARY_SECRET: 'abcd',
     } as unknown as Settings;
-    const plan = await planUpload(settings, { isPrivate: true, now: 1_000_000 });
+    const plan = await planUpload(settings, '/laptop', { folder: 'packing', now: 1_000_000 });
     const { signature, api_key: _, ...signed } = plan!.fields!;
     expect(signed).toMatchObject({ type: 'authenticated', timestamp: '1000' });
     expect(signed['public_id']).toMatch(packingPhoto);
     expect(signature).toBe(await signFields(signed, 'abcd'));
-    expect((await planUpload(settings))!.fields).not.toHaveProperty('type');
+    expect((await planUpload(settings, '/laptop'))!.fields).not.toHaveProperty('type');
 
     const url = new URL((await privatePhotoUrl(settings, 'zuno/packing/a', 1_000_000))!);
     expect(url.origin + url.pathname).toBe('https://api.cloudinary.com/v1_1/shop/image/download');

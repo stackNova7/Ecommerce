@@ -1,11 +1,13 @@
 import type { Db } from '../db/client.ts';
 import { readInvoice } from '../db/queries/invoices.ts';
 import { readOrder, readOrderDetails, type Order } from '../db/queries/orders.ts';
-import { readShipment } from '../db/queries/packing.ts';
-import { exactTime } from '../domain/dates.ts';
+import { readEvents, readShipment } from '../db/queries/packing.ts';
+import { readReturn } from '../db/queries/returns.ts';
+import { exactTime, fullDate } from '../domain/dates.ts';
 import { formatRupees } from '../domain/money.ts';
 import { nameWithOptions } from '../domain/options.ts';
 import { canSwitchToOnline, onlinePrice, orderLinkDays, toCollect } from '../domain/order.ts';
+import type { ReturnStatus } from '../domain/returns.ts';
 import { t } from '../i18n/index.ts';
 import { sendEmail, type EmailSettings } from './email.ts';
 import { orderLink } from './order-link.ts';
@@ -112,6 +114,67 @@ export async function sendSentEmail(db: Db, settings: Settings, orderId: string)
     text: t('sentEmail.text', {
       ...values,
       facts: facts.join('\n'),
+      link: await orderLink(settings, order),
+    }),
+  });
+}
+
+/** Says that an order is cancelled, and by when the money goes back. */
+export async function sendCancelledEmail(db: Db, settings: Settings, orderId: string): Promise<void> {
+  const order = await readOrder(db, orderId);
+  if (order?.status !== 'cancelled') return;
+  const { refund } = await readOrderDetails(db, orderId);
+  const isByStore = refund
+    ? refund.reason === 'store_cancelled'
+    : (await readEvents(db, orderId)).some((event) => event.reason === 'cancelled_by_store');
+  const values = { number: order.number, link: await orderLink(settings, order) };
+  const money = refund
+    ? t('cancelledEmail.refund', {
+        amount: formatRupees(refund.amountPaise),
+        date: fullDate(refund.dueAt),
+      })
+    : t('cancelledEmail.nothing');
+  await sendEmail(settings, db, {
+    to: order.email,
+    subject: t('cancelledEmail.subject', values),
+    text: t('cancelledEmail.text', {
+      ...values,
+      lead: t(isByStore ? 'cancelledEmail.byStore' : 'cancelledEmail.byYou', values),
+      money,
+    }),
+  });
+}
+
+/** Tells the customer about each step of a return. */
+export async function sendReturnEmail(
+  db: Db,
+  settings: Settings,
+  returnId: string,
+  status: ReturnStatus,
+): Promise<void> {
+  const one = await readReturn(db, returnId);
+  const order = one && (await readOrder(db, one.orderId));
+  // The refund has its own email once it is sent, and the customer wrote the request.
+  if (!order || status === 'refunded' || status === 'requested') return;
+  const { refund } = one;
+  const values = {
+    number: order.number,
+    courier: one.courier ?? '',
+    amount: formatRupees(refund?.amountPaise ?? 0),
+    date: refund ? fullDate(refund.dueAt) : '',
+  };
+  const lines = [
+    t(`returnEmail.${status}`, values),
+    // Each answer belongs to one step, and is not repeated with the next.
+    status !== 'picked_up' && status !== 'checking' && one.answer,
+    status === 'picked_up' && one.trackingNumber && t('sentEmail.tracking', { tracking: one.trackingNumber }),
+  ].filter(Boolean);
+  await sendEmail(settings, db, {
+    to: order.email,
+    subject: t(`returnEmail.subject.${status}`, values),
+    text: t('returnEmail.text', {
+      lines: lines.join('\n\n'),
+      items: one.items.map(itemName).join('\n'),
       link: await orderLink(settings, order),
     }),
   });

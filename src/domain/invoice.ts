@@ -36,6 +36,23 @@ export type InvoiceContent = {
 };
 export type Invoice = { number: string; issuedAt: number; content: InvoiceContent };
 
+/** What came back, and what the customer gets for it. */
+export type CreditNoteContent = Pick<InvoiceContent, 'seller' | 'order' | 'buyer'> & {
+  invoice: { number: string; issuedAt: number };
+  lines: {
+    sku: string;
+    name: string;
+    options: Options;
+    quantity: number;
+    /** What was paid for these pieces, after the coupon. */
+    paidPaise: number;
+  }[];
+  /** Delivery and the charge for cash, when the store was at fault. */
+  extrasPaise: number;
+  totalPaise: number;
+};
+export type CreditNote = { number: string; issuedAt: number; content: CreditNoteContent };
+
 const indiaAhead = 5.5 * 3_600_000;
 /** "26-27" from 1 April 2026 to 31 March 2027, as the day is in India. */
 export function financialYear(time: number): string {
@@ -46,6 +63,8 @@ export function financialYear(time: number): string {
 
 /**
  * "ZN/26-27/000123". Tax rules ask for numbers without gaps that start again each financial year,
- * of at most 16 characters, with only letters, digits, hyphens and slashes.
+ * of at most 16 characters, with only letters, digits, hyphens and slashes. Credit notes have their
+ * own series: ZC.
  */
-export const invoiceNumber = (year: string, count: number) => `ZN/${year}/${String(count).padStart(6, '0')}`;
+export const invoiceNumber = (year: string, count: number, series: 'ZN' | 'ZC' = 'ZN') =>
+  `${series}/${year}/${String(count).padStart(6, '0')}`;

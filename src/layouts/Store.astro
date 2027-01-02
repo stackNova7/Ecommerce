@@ -76,7 +76,8 @@ const address = new URL(Astro.url.pathname, settings.SITE_URL).href;
             <dt>{t('footer.care')}</dt>
             <dd>
               {t('footer.careText')}
-              <div>
+              <div class="links">
+                <a href="/account">{t('footer.orders')}</a>
                 <WhatsApp />
               </div>
             </dd>
@@ -198,6 +199,17 @@ const address = new URL(Astro.url.pathname, settings.SITE_URL).href;
   }
   footer dd {
     color: var(--ink-soft);
+  }
+  footer .links {
+    display: grid;
+    justify-items: start;
+  }
+  footer .links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    text-underline-offset: 5px;
+    text-decoration-thickness: 1px;
   }
   @media (max-width: 700px) {
     footer dl {

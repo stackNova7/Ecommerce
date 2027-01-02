@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { canMove, orderStatuses } from '../../src/domain/order.ts';
+import { canCancel, canMove, orderStatuses } from '../../src/domain/order.ts';
 import {
   createRazorpayOrder,
   isPaidResult,
@@ -32,9 +32,15 @@ describe('the steps of an order', () => {
   it('skip none of packing, sending and arriving, and never go back', () => {
     const way = ['confirmed', 'packed', 'shipped', 'delivered'] as const;
     for (const [index, from] of way.entries()) {
-      const next = orderStatuses.filter((to) => canMove(from, to));
+      const next = orderStatuses.filter((to) => canMove(from, to) && to !== 'cancelled');
       expect(next).toEqual(way.slice(index + 1, index + 2));
     }
+  });
+  it('let an order be cancelled until its parcel leaves', () => {
+    const open = orderStatuses.filter((from) => canMove(from, 'cancelled'));
+    expect(open).toEqual(['awaiting_confirmation', 'confirmed', 'packed', 'held']);
+    // A held order is for the owner to end.
+    expect(orderStatuses.filter(canCancel)).toEqual(open.slice(0, 3));
   });
   it('let a late payment through', () => {
     expect(canMove('awaiting_payment', 'confirmed')).toBe(true);

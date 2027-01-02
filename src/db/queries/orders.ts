@@ -1,10 +1,11 @@
-import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { workOutCart, type Cart } from '../../domain/cart.ts';
 import { cashFor } from '../../domain/cash.ts';
 import { splitDiscount } from '../../domain/coupon.ts';
 import { formatRupees } from '../../domain/money.ts';
 import type { Options } from '../../domain/options.ts';
 import {
+  canCancel,
   canMove,
   firstCheckMinutes,
   guestOrderHours,
@@ -20,13 +21,14 @@ import {
 } from '../../domain/order.ts';
 import { t } from '../../i18n/index.ts';
 import type { Db } from '../client.ts';
-import { carts, couponUses, orderEvents, orderItems, orders, payments, refunds } from '../schema.ts';
+import { carts, couponUses, orderEvents, orderItems, orders, payments } from '../schema.ts';
 import type { OrderAddress } from '../schema.ts';
 import { heldBy, placedBy, readCart, type Holder } from './cart.ts';
 import { readCartCoupon } from './coupons.ts';
 import { readDelivery } from './delivery.ts';
-import { issueInvoice } from './invoices.ts';
+import { cancelInvoice, issueInvoice } from './invoices.ts';
 import { addJob, tellOwners } from './jobs.ts';
+import { giveAllBack, giveBack, readOrderRefund, type OrderRefund } from './refunds.ts';
 
 export type Order = typeof orders.$inferSelect;
 type OrderKey = Pick<Order, 'id' | 'number' | 'status' | 'userId' | 'tokenHash' | 'createdAt'>;
@@ -74,9 +76,12 @@ async function giveInvoice(tx: Db, orderId: string, isPaidLater = false) {
   });
 }
 
-/** Gives the pieces and the coupon back. The order must be locked and neither paid nor confirmed. */
-async function close(tx: Db, order: OrderKey, reason: OrderReason) {
-  await move(tx, order, order.status === 'awaiting_payment' ? 'expired' : 'cancelled', reason);
+/** Gives the pieces and the coupon back. The order must be locked, and its parcel still here. */
+async function close(tx: Db, order: Order, reason: OrderReason, userId?: string) {
+  const to = order.status === 'awaiting_payment' ? 'expired' : 'cancelled';
+  // Someone may be paying for a cash order that is cancelled at this moment.
+  const checkAt = isByPerson(reason) && order.razorpayOrderId ? order.checkAt : null;
+  await move(tx, order, to, reason, { checkAt }, userId);
   await lockStock(tx, sql`select variant_id from order_items where order_id = ${order.id}`);
   await tx.execute(sql`
     update stock s set reserved = s.reserved - i.quantity, updated_at = now()
@@ -94,6 +99,26 @@ export async function closeOrder(db: Db, id: string, reason: OrderReason): Promi
     if (order?.status === 'awaiting_payment' || order?.status === 'awaiting_confirmation') {
       await close(tx, order, reason);
     }
+  });
+}
+
+/** The name of the work, so that the email can go out at once. */
+export const cancelledKey = (id: string) => `cancelled:${id}`;
+
+/**
+ * Someone does not want the order, or the store cannot send it. Everything that was paid goes back
+ * by itself. False when it is too late.
+ */
+export async function cancelOrder(db: Db, id: string, staffId?: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const order = await lockOrder(tx, id);
+    // Only the store can end an order that is held because the wrong amount was paid.
+    if (!order || !(canCancel(order.status) || (staffId && order.status === 'held'))) return false;
+    await close(tx, order, staffId ? 'cancelled_by_store' : 'cancelled_by_customer', staffId);
+    await cancelInvoice(tx, id);
+    await giveAllBack(tx, id, staffId ? 'store_cancelled' : 'cancelled');
+    await addJob(tx, cancelledKey(id), { type: 'cancelled_email', content: { orderId: id } });
+    return true;
   });
 }
 
@@ -231,9 +256,9 @@ export async function placeOrder(
     const lines = cart.lines.map((line, position) => ({ ...line, discount: shares[position]!, position }));
     await tx.execute(sql`
       insert into order_items (order_id, variant_id, name, options, price_paise, quantity, discount_paise,
-        hsn_code, gst_rate_percent, position)
+        hsn_code, gst_rate_percent, is_returnable, position)
       select ${order!.id}, v.id, line.name, line.options, line."pricePaise", line.quantity, line.discount,
-        p.hsn_code, p.gst_rate_percent, line.position
+        p.hsn_code, p.gst_rate_percent, p.is_returnable, line.position
       from jsonb_to_recordset(${JSON.stringify(lines)}::jsonb) as line(sku text, name text, options jsonb,
         "pricePaise" int, quantity int, discount int, position int)
       join variants v on v.sku = line.sku join products p on p.id = v.product_id`);
@@ -389,7 +414,9 @@ export async function settlePayment(db: Db, payment: Payment): Promise<Settled> 
 
     // A cash order that gets here has been packed, and its label asks for the money.
     let reason: RefundReason = !isCash ? 'paid_twice' : isRight ? 'already_packed' : 'wrong_amount';
-    if (order!.status === 'expired' || order!.status === 'cancelled') {
+    if (order!.status === 'cancelled' && (await isCancelledByPerson(tx, order!.id))) {
+      reason = 'cancelled';
+    } else if (order!.status === 'expired' || order!.status === 'cancelled') {
       const again = await hasOrderedAgain(tx, order!);
       if (isRight && !again && (await reserveAgain(tx, order!.id))) {
         await move(tx, order!, 'confirmed', 'paid_late', online);
@@ -405,14 +432,19 @@ export async function settlePayment(db: Db, payment: Payment): Promise<Settled> 
       }
       reason = !isRight ? 'wrong_amount' : again ? 'ordered_again' : 'sold_out';
     }
-    const [refund] = await tx
-      .insert(refunds)
-      .values({ orderId: order!.id, paymentId: first.id, amountPaise, reason })
-      .returning({ id: refunds.id });
-    await addJob(tx, `refund:${refund!.id}`, { type: 'refund', content: { refundId: refund!.id } });
+    await giveBack(tx, { orderId: order!.id, paymentId: first.id, amountPaise, reason });
     return 'refund';
   });
 }
+
+const byPerson = ['cancelled_by_customer', 'cancelled_by_store'] as const satisfies OrderReason[];
+const isByPerson = (reason: OrderReason) => (byPerson as readonly OrderReason[]).includes(reason);
+/** Then a late payment does not bring the order back. */
+const isCancelledByPerson = async (tx: Db, orderId: string): Promise<boolean> =>
+  (await tx.$count(
+    orderEvents,
+    and(eq(orderEvents.orderId, orderId), inArray(orderEvents.reason, [...byPerson])),
+  )) > 0;
 
 /** Someone who has bought again since does not want both, so the late payment goes back. */
 async function hasOrderedAgain(tx: Db, order: Order): Promise<boolean> {
@@ -470,49 +502,6 @@ export async function deleteOldOrders(db: Db): Promise<number> {
   return deleted.rowCount ?? 0;
 }
 
-/* Refunds */
-
-export async function readRefund(db: Db, id: string) {
-  const [row] = await db
-    .select({
-      id: refunds.id,
-      status: refunds.status,
-      amountPaise: refunds.amountPaise,
-      reason: refunds.reason,
-      razorpayPaymentId: payments.razorpayId,
-      number: orders.number,
-      email: orders.email,
-    })
-    .from(refunds)
-    .innerJoin(payments, eq(payments.id, refunds.paymentId))
-    .innerJoin(orders, eq(orders.id, refunds.orderId))
-    .where(eq(refunds.id, id));
-  return row ?? null;
-}
-
-export async function markRefundSent(
-  db: Db,
-  refund: NonNullable<Awaited<ReturnType<typeof readRefund>>>,
-  razorpayId: string,
-) {
-  await db.transaction(async (tx) => {
-    const sent = await tx
-      .update(refunds)
-      .set({ status: 'sent', razorpayId, sentAt: sql`now()` })
-      .where(and(eq(refunds.id, refund.id), eq(refunds.status, 'waiting')));
-    if (!sent.rowCount) return;
-    const values = { number: refund.number, amount: formatRupees(refund.amountPaise) };
-    await addJob(tx, `refund-sent:${refund.id}`, {
-      type: 'email',
-      content: {
-        to: refund.email,
-        subject: t('refund.subject', values),
-        text: t('refund.text', { ...values, reason: t(`refund.${refund.reason}`) }),
-      },
-    });
-  });
-}
-
 /* Reading */
 
 /** Who is asking. A guest is known by the token in the browser. */
@@ -558,13 +547,6 @@ export type OrderLine = {
   pricePaise: number;
   quantity: number;
 };
-export type OrderRefund = {
-  amountPaise: number;
-  reason: RefundReason;
-  /** In milliseconds. Empty while it is still being sent. */
-  sentAt: number | null;
-};
-
 export async function readOrderDetails(
   db: Db,
   id: string,
@@ -576,13 +558,7 @@ export async function readOrderDetails(
         order by (m.variant_id = v.id) is true desc, m.variant_id is null desc, m.position limit 1) as picture
     from ${orderItems} i join variants v on v.id = i.variant_id join products p on p.id = v.product_id
     where i.order_id = ${id} order by i.position`);
-  const [refund] = await db
-    .select({ amountPaise: refunds.amountPaise, reason: refunds.reason, sentAt: refunds.sentAt })
-    .from(refunds)
-    .where(eq(refunds.orderId, id))
-    .orderBy(desc(refunds.createdAt))
-    .limit(1);
-  return { lines: rows, refund: refund ? { ...refund, sentAt: refund.sentAt?.getTime() ?? null } : null };
+  return { lines: rows, refund: await readOrderRefund(db, id) };
 }
 
 export type OrderSummary = {

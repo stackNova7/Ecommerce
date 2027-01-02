@@ -15,9 +15,10 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { InvoiceContent } from '../domain/invoice.ts';
+import type { CreditNoteContent, InvoiceContent } from '../domain/invoice.ts';
 import { orderReasons, orderStatuses, payMethods, refundReasons } from '../domain/order.ts';
 import { photoKinds } from '../domain/packing.ts';
+import { conditions, refundMethods, returnReasons, returnStatuses } from '../domain/returns.ts';
 
 // Money is always a whole number of paise.
 
@@ -547,6 +548,8 @@ export const orderItems = pgTable(
     discountPaise: integer('discount_paise').notNull(),
     hsnCode: text('hsn_code'),
     gstRatePercent: smallint('gst_rate_percent'),
+    /** As the product page said on the day. */
+    isReturnable: boolean('is_returnable').notNull().default(true),
     position: smallint('position').notNull(),
   },
   (t) => [
@@ -640,6 +643,72 @@ export const paymentEvents = pgTable('payment_events', {
   processedAt: time('processed_at'),
 });
 
+/* Returns and refunds */
+
+export const returns = pgTable(
+  'returns',
+  {
+    id: id(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    reason: text('reason', { enum: returnReasons }).notNull(),
+    /** In the customer's words. */
+    note: text('note'),
+    /** The names of the customer's photos, where photos are kept. */
+    photos: jsonb('photos').$type<string[]>().notNull().default([]),
+    status: text('status', { enum: returnStatuses }).notNull().default('requested'),
+    /** What staff last told the customer about it. */
+    answer: text('answer'),
+    /** Who collects it, when the store sends someone. */
+    courier: text('courier'),
+    trackingNumber: text('tracking_number'),
+    /** Delivery and the charge for cash, paid back because the store was at fault. */
+    extrasPaise: integer('extras_paise').notNull().default(0),
+    ...stamps,
+  },
+  (t) => [index('returns_order').on(t.orderId), index('returns_status').on(t.status, t.createdAt)],
+);
+
+export const returnItems = pgTable(
+  'return_items',
+  {
+    returnId: uuid('return_id')
+      .notNull()
+      .references(() => returns.id, { onDelete: 'cascade' }),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variants.id),
+    quantity: smallint('quantity').notNull(),
+    /** Empty until someone has looked at it. */
+    condition: text('condition', { enum: conditions }),
+    refundPaise: integer('refund_paise').notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.returnId, t.variantId] }),
+    check('return_items_quantity', sql`${t.quantity} > 0`),
+  ],
+);
+
+/** Every move of a return, like order_events for an order. */
+export const returnEvents = pgTable(
+  'return_events',
+  {
+    id: id(),
+    returnId: uuid('return_id')
+      .notNull()
+      .references(() => returns.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: returnStatuses }).notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('return_events_return').on(t.returnId)],
+);
+
+/**
+ * Money on its way back. What is paid back for one payment is never more than the payment, which
+ * `giveBack` makes sure of.
+ */
 export const refunds = pgTable(
   'refunds',
   {
@@ -647,21 +716,41 @@ export const refunds = pgTable(
     orderId: uuid('order_id')
       .notNull()
       .references(() => orders.id),
-    /** One for each payment for now. Refunds of single items come with returns. */
-    paymentId: uuid('payment_id')
-      .notNull()
+    /** Empty for an order that was paid in cash, because there is nothing at Razorpay to send back. */
+    paymentId: uuid('payment_id').references(() => payments.id),
+    returnId: uuid('return_id')
       .unique()
-      .references(() => payments.id),
+      .references(() => returns.id),
+    method: text('method', { enum: refundMethods }).notNull().default('online'),
     amountPaise: integer('amount_paise').notNull(),
     reason: text('reason', { enum: refundReasons }).notNull(),
     status: text('status', { enum: ['waiting', 'sent'] })
       .notNull()
       .default('waiting'),
+    /** By when it has to be sent. It never moves, whatever goes wrong. */
+    dueAt: time('due_at').notNull(),
     razorpayId: text('razorpay_id').unique(),
     sentAt: time('sent_at'),
+    /** When Razorpay said that the bank has it, and the bank's number for it. */
+    arrivedAt: time('arrived_at'),
+    bankReference: text('bank_reference'),
+    /** Goes up when Razorpay could not pay it, so that the next try counts as a new refund. */
+    attempt: smallint('attempt').notNull().default(0),
+    problem: text('problem'),
+    /** When Razorpay was last asked about it, and when the owner was told that time is running out. */
+    askedAt: time('asked_at'),
+    warnedAt: time('warned_at'),
     ...stamps,
   },
-  (t) => [index('refunds_order').on(t.orderId), check('refunds_amount', sql`${t.amountPaise} > 0`)],
+  (t) => [
+    index('refunds_order').on(t.orderId),
+    index('refunds_payment').on(t.paymentId),
+    index('refunds_open')
+      .on(t.dueAt)
+      .where(sql`${t.status} = 'waiting' or ${t.arrivedAt} is null`),
+    check('refunds_amount', sql`${t.amountPaise} > 0`),
+    check('refunds_way', sql`(${t.method} = 'online') = (${t.paymentId} is not null)`),
+  ],
 );
 
 /** What was printed for an order, and never changed afterwards. */
@@ -683,6 +772,25 @@ export const invoices = pgTable(
       .on(t.orderId)
       .where(sql`${t.cancelledAt} is null`),
   ],
+);
+
+/** What an invoice no longer covers, because something came back. Like invoices, they never change. */
+export const creditNotes = pgTable(
+  'credit_notes',
+  {
+    id: id(),
+    number: text('number').notNull().unique(),
+    invoiceId: uuid('invoice_id')
+      .notNull()
+      .references(() => invoices.id),
+    returnId: uuid('return_id')
+      .notNull()
+      .unique()
+      .references(() => returns.id),
+    content: jsonb('content').$type<CreditNoteContent>().notNull(),
+    issuedAt: time('issued_at').notNull(),
+  },
+  (t) => [index('credit_notes_invoice').on(t.invoiceId)],
 );
 
 /** Numbers that must follow each other without gaps, such as those of invoices. */

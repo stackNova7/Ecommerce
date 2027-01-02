@@ -149,7 +149,7 @@ Money is a whole number of paise. Times are stored in UTC and shown in Indian ti
 | carts, cart_items | user or browser token (stored hashed), pincode, coupon; variant, quantity |
 | coupons, coupon_uses | code, type, value, minimum, cap, dates, limits; order, user |
 | orders | number, customer or browser token, email, status, payment method, item total, discount, delivery, cash fee, total, address copy, request key (unique), Razorpay order id (unique), pay by, confirm by, reminder, next check |
-| order_items | order, variant, name, options, price, discount share, tax rate and HSN copy, quantity. An unpaid or unsent order's pieces are the ones that count as reserved in stock |
+| order_items | order, variant, name, options, price, discount share, tax rate and HSN copy, quantity, whether it can be returned. An unpaid or unsent order's pieces are the ones that count as reserved in stock |
 | order_events | order, new status, why, which staff member, when |
 
 ### Money, delivery and running the store
@@ -158,14 +158,14 @@ Money is a whole number of paise. Times are stored in UTC and shown in Indian ti
 |---|---|
 | payments | order, Razorpay payment id (unique), amount, status, method, error |
 | payment_events | Razorpay event id (unique), type, content, processed |
-| refunds | order, return, amount, method, status, due date, Razorpay refund id, bank reference |
+| refunds | order, payment or return, reason, amount, method, status, due date, sent, with the bank since, Razorpay refund id, bank reference, how often it failed and why |
 | invoices | number, order, date, full copy of what was printed, cancelled. One per order counts. The store itself cannot change or delete them |
-| credit_notes | number, invoice, full copy. Added with refunds in stage 4 |
+| credit_notes | number, invoice, return, full copy. The store itself cannot change or delete them |
 | counters | last invoice number given out in each financial year. Order numbers need none: they are mixed up on purpose, so they do not show how many orders there are |
 | delivery_zones, delivery_prefixes | charge, days, cash allowed; pincode beginning → zone |
 | shipments | order (one parcel each), courier, tracking number, link to the courier's page, sent, delivered |
 | packing_photos | order, kind (open, sealed), Cloudinary id, who took it |
-| returns, return_items | order, reason, status, photos; item, quantity, condition |
+| returns, return_items, return_events | order, reason, the customer's words and photos, status, answer, courier; item, quantity, condition, money back; new status, when, which staff member |
 | reviews | product, order item, rating, text, status |
 | complaints | number, order, text, acknowledge by, resolve by |
 | jobs | type, content, run at, attempts, last error, unique key |
@@ -183,7 +183,7 @@ Shared cart, 60-day review and warranty tables are added in stage 7.
 2. Total = items − coupon + one delivery charge + cash fee if chosen.
 3. A product page shows the price with delivery for buying that item alone. The cart charges delivery once.
 4. A coupon applies to items only and is split across them in proportion. Leftover paise go to the largest lines, so the parts always add up.
-5. A return refunds what was paid for that item after its coupon share. Delivery and cash fee are refunded when the store is at fault, or when the whole order is cancelled before dispatch.
+5. A return refunds what was paid for that item after its coupon share. Delivery and cash fee are refunded when the store is at fault, once for each order, or when the whole order is cancelled before dispatch.
 6. No refund can exceed what was paid minus what was already refunded.
 7. "Lowest price in 30 days" comes from price_history and appears next to every discount.
 
@@ -204,7 +204,7 @@ Cash:    awaiting confirmation → confirmed → packed → shipped → delivere
 Before "shipped", any order can be cancelled.
 
 Return:  requested → approved → picked up → being checked → refund due → refunded
-              └→ rejected                         └→ rejected, sent back
+              └→ rejected                         └→ sent back to the customer
 ```
 
 Only listed moves are allowed. Every move writes an order_events row in the same step.
@@ -260,6 +260,17 @@ Packing photos are uploaded as private files. The store checks who is asking and
 
 While somebody is paying a cash order online, it cannot be packed, because nobody knows yet what the label should say. Once it is packed, it stays a cash order. If an online payment still arrives, it is sent back.
 
+### Cancelling and sending back
+
+1. Until the parcel leaves, the customer can cancel on the order page, and the owner in admin. In one step the pieces are free, the coupon is given back and the invoice is marked as cancelled. Everything that was paid goes back by itself.
+2. For 7 days after delivery the customer can send things back: which ones, how many and why. When something is wrong with them, a few words are needed and photos help. A product can be set so that it only comes back when something is wrong with it.
+3. Support or the owner accepts the request or refuses it with a reason. The customer gets an email at each step, and the order page shows how far it is.
+4. When the parcel arrives, each item is checked. Good ones go back on sale. Damaged ones are paid back and written off. Refused ones go back to the customer, with a reason.
+5. The check works out the refund and writes a credit note for it. It has to be sent within 2 working days. The owner sees it under Refunds and gets one email when less than a day is left.
+6. Before the owner sends money or cancels an order, they must have signed in within the last hour.
+
+Photos from customers are private, like packing photos.
+
 ### When things go wrong
 
 | Problem | What the store does |
@@ -278,16 +289,19 @@ While somebody is paying a cash order online, it cannot be packed, because nobod
 | The email about a confirmed order cannot be sent | It is tried 8 times over a day. The order page and its invoice are there in any case |
 | Nobody confirms a cash order | One reminder, then it is cancelled and its pieces and coupon are given back |
 | A cash order is paid online after it was confirmed | It becomes a paid order without the cash charge, so the courier asks for nothing |
-| A cash order is paid online after it was cancelled | As for any late payment: confirmed if the pieces are there, otherwise paid back |
+| A cash order is paid online after nobody confirmed it in time | As for any late payment: confirmed if the pieces are there, otherwise paid back |
+| A payment arrives after the customer or the store cancelled the order | It is sent back |
+| The customer cancels while the parcel is being sent | The first press counts. The second is told that the order has changed |
+| Two requests ask for the same item to go back | The first counts. Nothing comes back more often than it was bought |
 | A cash order is paid online after it was packed | The label already asks for cash, so the online payment is sent back |
 | Two staff members press the same button | The first press counts. The second is told that the order has changed |
 | A tracking number was typed wrongly | It can be corrected until the order is delivered |
-| Refund fails at Razorpay | It returns to the owner's queue with its due date unchanged |
+| Refund fails at Razorpay, at once or days later | It returns to the owner's list with its due date unchanged, and the owner gets an email |
 | Razorpay switches off notifications after 24 hours of failures | The 5-minute job still confirms orders, and the owner gets an email |
 
 ### Refunds
 
-- **Paid online:** sent through Razorpay to the original method. Razorpay says 5 to 7 working days. The order page shows the date it must be sent, the expected arrival and the bank reference.
+- **Paid online:** sent through Razorpay to the original method. Razorpay says 5 to 7 working days. The order page shows the date it must be sent, the expected arrival and the bank reference. Razorpay tells the store when the bank has the money. If it says nothing, the store asks.
 - **Cash on delivery:** Razorpay cannot return money it never received. The customer gives a UPI ID, the owner pays it from their own UPI app and types in the reference. The UPI ID is stored encrypted and deleted 30 days later.
 
 ## 7. Timed jobs
@@ -297,7 +311,7 @@ Work that must not be lost, such as an email or a refund, is saved in the jobs t
 | When | Job |
 |---|---|
 | Every minute | Ask Razorpay about each unpaid order 5 minutes after it was placed, then every 5 minutes, then when its time is up; the same for cash orders someone tried to pay online; remind of and cancel unconfirmed cash orders; free the pieces of closed orders; run waiting jobs |
-| Every hour | Refunds near their due date, complaints near their deadline |
+| Every hour | Warn of refunds near their due date, ask Razorpay where sent refunds are; complaints near their deadline |
 | Every night | Close old carts, delete unpaid orders after 90 days, delete expired codes and UPI IDs, low-stock email, compare the day's payments with Razorpay |
 
 The free plan allows 5 timers per account. This uses 2, and the code decides what is due.
@@ -313,7 +327,7 @@ The free plan allows 5 timers per account. This uses 2, and the code decides wha
 | Login | send code, check code, Google, log out | Everyone, rate limited |
 | Checkout | quote, place order, payment result | Everyone, Turnstile |
 | Razorpay | notifications | Razorpay, by signature |
-| Orders | list, read, packing photo, cancel, start return, confirm cash order, pay it online instead, send its email again, invoice | Owner of the order, or a guest with an emailed code or link |
+| Orders | list, read, packing photo, cancel, start return with photos, confirm cash order, pay it online instead, send its email again, invoice | Owner of the order, or a guest with an emailed code or link |
 | Account | addresses, wishlist, export data, delete account | User |
 | Complaints | create, read | Customer |
 | Admin | products, stock, orders, packing photos, shipments, returns, refunds, coupons, delivery zones, business, customers, reports, staff, settings, log | Staff, by role |
@@ -324,7 +338,7 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 |---|---|
 | Owner | Everything |
 | Packer | See orders that are to be packed or on their way, find one by its number, add photos, mark packed and shipped. No emails, refunds, price changes or customer lists |
-| Support | Find and read orders, handle returns and complaints. Cannot pack, send refunds or change prices |
+| Support | Find and read orders, handle returns and complaints. Cannot pack, cancel orders, send refunds or change prices |
 
 ## 9. Stages in detail
 
@@ -368,8 +382,8 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 ### Stage 4: Orders
 
 - [x] Admin order queue: pack, photograph, print label, dispatch
-- [ ] Customer order page with tracking and packing photos, for guests too
-- [ ] Cancel, return, inspection, refund with due date
+- [x] Customer order page with tracking and packing photos, for guests too
+- [x] Cancel, return, inspection, refund with due date
 - [ ] Manual UPI refunds for cash orders
 - [ ] Undelivered cash orders back into stock
 - [ ] Complaints with deadlines

@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
 import { post, put, remove, type Answer } from '../../client/api.ts';
+import { signInAgain } from '../../client/person.ts';
 import { uploadPhoto } from '../../client/photos.ts';
 import { exactTime } from '../../domain/dates.ts';
 import { fieldProblems } from '../../domain/fields.ts';
 import { formatRupees } from '../../domain/money.ts';
 import { nameWithOptions } from '../../domain/options.ts';
+import { canCancel } from '../../domain/order.ts';
 import { mostPackingPhotos, photoKinds, ShipmentInput, type PhotoKind } from '../../domain/packing.ts';
 import { shortDate } from '../../domain/price-history.ts';
 import { t } from '../../i18n/index.ts';
@@ -42,7 +44,7 @@ export default function OrderDesk({ first, canPack, canFinish }: Props) {
     const answer = await work();
     setBusy('');
     if (answer.ok) setOrder(answer.data.order);
-    else if (answer.status === 401) location.assign(`/login?next=/admin/orders/${order.number}`);
+    else if (answer.status === 401) signInAgain(what === 'cancel');
     else setProblem(answer.message);
     return answer;
   }
@@ -190,9 +192,37 @@ export default function OrderDesk({ first, canPack, canFinish }: Props) {
               )}
             </section>
           )}
+          {canFinish && (canCancel(status) || status === 'held') && (
+            <details>
+              <summary>{t('orders.cancel')}</summary>
+              <div className="shipment">
+                <p>
+                  {t(order.collectPaise || !order.totalPaise ? 'orders.cancelCash' : 'orders.cancelPaid')}
+                </p>
+                <button
+                  type="button"
+                  className="button quiet"
+                  aria-busy={busy === 'cancel'}
+                  onClick={() => void move('cancel', () => post(`${page}/cancel`))}
+                >
+                  {t('orders.cancelNow')}
+                </button>
+              </div>
+            </details>
+          )}
         </div>
 
         <aside>
+          {order.returnIds.length > 0 && (
+            <section aria-labelledby="returns-title">
+              <h3 id="returns-title">{t('orders.returns')}</h3>
+              {order.returnIds.map((one) => (
+                <a key={one.id} href={`/admin/returns/${one.id}`}>
+                  {t(`returns.status.${one.status}`)}
+                </a>
+              ))}
+            </section>
+          )}
           <section aria-labelledby="to-title">
             <h3 id="to-title">{t('order.deliverTo')}</h3>
             <address>

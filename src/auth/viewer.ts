@@ -36,6 +36,9 @@ export async function viewerFrom(db: Db, settings: LoginSettings, headers: Heade
   };
 }
 
+/** Before money is sent or roles change, so that a screen left open is not enough. */
+export const isFresh = (viewer: Viewer, now = Date.now()) => now - viewer.signedInAt.getTime() < 3_600_000;
+
 export type StaffAccess = 'allowed' | 'sign_in' | 'sign_in_again' | 'not_staff';
 
 /** Staff can see customer data, so their sign-in lasts 12 hours instead of 30 days. */

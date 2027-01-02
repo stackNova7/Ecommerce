@@ -1,0 +1,24 @@
+---
+import { z } from 'zod';
+import { openAdmin } from '../../../auth/admin-page.ts';
+import ReturnDesk from '../../../components/admin/ReturnDesk.tsx';
+import { withDb } from '../../../db/client.ts';
+import { t } from '../../../i18n/index.ts';
+import Admin from '../../../layouts/Admin.astro';
+import { settings } from '../../../server.ts';
+import { viewStaffReturn } from '../../../services/returns-desk.ts';
+
+const viewer = await openAdmin(Astro, 'owner', 'support');
+if (viewer instanceof Response) return viewer;
+const id = z.uuid().safeParse(Astro.params.id).data;
+const one = id ? await withDb(settings.DB, (db) => viewStaffReturn(db, id)) : null;
+if (!one) return Astro.rewrite('/404');
+---
+
+<Admin title={t('returns.title', { number: one.number })} role={viewer.role}>
+  <ReturnDesk client:only="react" first={one} isOwner={viewer.role === 'owner'}>
+    <p slot="fallback" class="soft">
+      {t('order.loading')}
+    </p>
+  </ReturnDesk>
+</Admin>

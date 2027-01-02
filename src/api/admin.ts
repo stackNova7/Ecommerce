@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { defineMiddleware } from 'hono/handler';
 import { z } from 'zod';
-import { findViewer, staffAccess, type StaffRole } from '../auth/viewer.ts';
+import { findViewer, isFresh, staffAccess, type StaffRole } from '../auth/viewer.ts';
 import { withDb } from '../db/client.ts';
 import { listStock } from '../db/queries/catalogue.ts';
 import {
@@ -19,14 +19,18 @@ import { fieldProblems } from '../domain/fields.ts';
 import { checkDetails, DepartmentInput, ProductInput } from '../domain/product-input.ts';
 import { t } from '../i18n/index.ts';
 import { logError } from '../services/log.ts';
-import { pictureType, planUpload } from '../services/photos.ts';
+import { pictureType, planUpload, type PrivateFolder } from '../services/photos.ts';
 import { sendStockAlerts } from '../services/stock-alerts.ts';
 import { problem } from './errors.ts';
 import { body, idOf } from './input.ts';
 import type { ApiEnv } from './types.ts';
 
 /** Every admin route names the roles that may use it. The page hiding a button is not enough. */
-export const staffOnly = (...roles: StaffRole[]) =>
+export const staffOnly = (...roles: StaffRole[]) => guard(roles, false);
+/** For money that leaves the store: the owner must have signed in within the last hour. */
+export const ownerJustNow = () => guard(['owner'], true);
+
+const guard = (roles: StaffRole[], needsFresh: boolean) =>
   defineMiddleware<ApiEnv>(async (c, next) => {
     const viewer = await findViewer(c.env, c.req.raw.headers);
     const access = staffAccess(viewer);
@@ -34,6 +38,7 @@ export const staffOnly = (...roles: StaffRole[]) =>
     if (access === 'not_staff' || !viewer?.role || !roles.includes(viewer.role)) {
       return problem(c, 403, 'staffOnly');
     }
+    if (needsFresh && !isFresh(viewer)) return problem(c, 401, 'signInAgain');
     c.set('viewer', viewer);
     return next();
   });
@@ -151,24 +156,27 @@ admin.put('/departments/:id', owner, async (c) => {
 /* Photos */
 
 admin.post('/photos', owner, async (c) => {
-  const plan = await planUpload(c.env);
+  const plan = await planUpload(c.env, '/api/admin/photos/laptop');
   return plan ? c.json(plan) : problem(c, 503, 'photosOff');
 });
 
 const largestPhoto = 8_000_000;
 
 /** On the laptop there is no Cloudinary, so the photo is kept in the database. */
-export async function keepOnLaptop(c: Context<ApiEnv>, isPrivate: boolean) {
+export async function keepOnLaptop(c: Context<ApiEnv>, folder?: PrivateFolder) {
   if (c.env.APP_ENV !== 'local') return problem(c, 404, 'notFound');
   const content = new Uint8Array(await c.req.arrayBuffer());
   const type = content.length <= largestPhoto ? pictureType(content) : null;
   if (!type) return problem(c, 400, 'photo');
   const [photo] = await withDb(c.env.DB, (db) =>
-    db.insert(devPhotos).values({ type, content, isPrivate }).returning({ id: devPhotos.id }),
+    db
+      .insert(devPhotos)
+      .values({ type, content, isPrivate: Boolean(folder) })
+      .returning({ id: devPhotos.id }),
   );
-  return c.json({ source: `${isPrivate ? 'zuno/packing' : '/api/photos'}/${photo!.id}` });
+  return c.json({ source: `${folder ? `zuno/${folder}` : '/api/photos'}/${photo!.id}` });
 }
-admin.post('/photos/laptop', owner, (c) => keepOnLaptop(c, false));
+admin.post('/photos/laptop', owner, (c) => keepOnLaptop(c));
 
 export const laptopPhotos = new Hono<ApiEnv>().get('/:id', async (c) => {
   const wanted = c.env.APP_ENV === 'local' ? idOf(c) : null;

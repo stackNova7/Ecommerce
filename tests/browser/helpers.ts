@@ -37,7 +37,7 @@ export async function promote(email: string) {
   await client.end();
 }
 
-/** Signs in as the owner and opens an admin page. */
+/** Signs in as the owner and opens an admin page. Answers with the owner's email. */
 export async function openAsOwner(page: Page, name: string, path: string) {
   const email = `${name}-${Date.now()}@example.com`;
   await page.goto('/login');
@@ -47,6 +47,7 @@ export async function openAsOwner(page: Page, name: string, path: string) {
   await page.goto(path);
   // The page can be used once its script has started.
   await expect(page.locator('astro-island[ssr]')).toHaveCount(0);
+  return email;
 }
 
 export async function makeSignInOlder(email: string, hours: number) {

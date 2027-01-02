@@ -1,0 +1,64 @@
+.return-form {
+  display: grid;
+  gap: 32px;
+  max-width: 640px;
+}
+.return-form fieldset {
+  min-width: 0;
+  border: 0;
+}
+.return-form legend,
+.return-form h2 {
+  font-size: 23px;
+  font-weight: 520;
+  line-height: 1.2;
+}
+.return-form legend {
+  margin-bottom: 12px;
+}
+.return-form .item {
+  display: grid;
+  gap: 12px;
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+}
+.return-form .item .field {
+  max-width: 160px;
+}
+.return-form .tick {
+  overflow-wrap: anywhere;
+}
+.return-form .tick .small {
+  display: block;
+}
+.return-form section {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.return-form ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 20px;
+  width: 100%;
+}
+.return-form img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  background: var(--raised);
+}
+.return-form .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 28px;
+}
+.return-form .row a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-underline-offset: 5px;
+  text-decoration-thickness: 1px;
+}

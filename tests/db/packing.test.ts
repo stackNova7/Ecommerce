@@ -1,82 +1,41 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { connect } from '../../scripts/database.ts';
-import { makeStaff } from '../../scripts/people.ts';
+import { describe, expect, it } from 'vitest';
 import type { StaffOrderRow } from '../../src/db/queries/packing.ts';
-import type { StaffOrder } from '../../src/services/order-desk.ts';
-import { ownerUrl, read, send, signIn } from './helpers.ts';
+import { read, send, signIn } from './helpers.ts';
 import {
   age,
   bottle,
-  bring,
   minute,
   notebooks,
   owner,
   pay,
   place,
-  press,
   rows,
   shop,
   startFresh,
   stockOf,
   story,
-  totalFor,
   view,
 } from './ordering.ts';
+import {
+  act,
+  at,
+  boss,
+  buy,
+  buyInCash,
+  codeOf,
+  desk,
+  pack,
+  packer,
+  parcel,
+  photograph,
+  picture,
+  startStaff,
+  support,
+} from './staff.ts';
 
 startFresh();
 
-let boss: string;
-let packer: string;
-let support: string;
-beforeEach(async () => {
-  const { client, db } = await connect(ownerUrl);
-  for (const role of ['owner', 'packer', 'support'] as const)
-    await makeStaff(db, `${role}@example.com`, role);
-  await client.end();
-  boss = await signIn(owner, 'owner@example.com');
-  packer = await signIn(owner, 'packer@example.com');
-  support = await signIn(owner, 'support@example.com');
-});
-
-/** The smallest thing that starts like a JPEG. */
-const picture = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
-const at = (number: string, what: string) => `/admin/orders/${number}/${what}`;
-const act = (number: string, what: string, cookie = packer, body: object = {}) =>
-  send(at(number, what), body, { cookie });
-const desk = async (number: string, cookie = packer) =>
-  ((await (await read(`/admin/orders/${number}`, cookie)).json()) as { order: StaffOrder }).order;
-
-async function upload(cookie = packer) {
-  const answer = await send('/admin/orders/photos/laptop', null, { cookie, content: picture });
-  return ((await answer.json()) as { source: string }).source;
-}
-const photograph = async (number: string, kind: 'open' | 'sealed', cookie = packer) =>
-  act(number, 'photos', cookie, { kind, source: await upload() });
-
-async function buy(items?: Parameters<typeof shop>[0]) {
-  const jar = await shop(items);
-  const placed = await place(jar);
-  const { result } = await pay(placed);
-  await bring(placed.number, result, jar);
-  return { jar, number: placed.number };
-}
-async function buyInCash() {
-  const jar = await shop();
-  const answer = await press(jar, { method: 'cash', totalPaise: (await totalFor(jar)) + 3000 });
-  const { number } = (await answer.json()) as { number: string };
-  const [email] = await rows('select body from dev_emails where body like $1', `%${number}%`);
-  const link = `zuno.order=${number}.${/\?key=(\w+)/.exec(email.body)![1]}`;
-  await send(`/orders/${number}/confirm`, {}, { cookie: link });
-  return { jar, number, link };
-}
-async function pack(number: string) {
-  await photograph(number, 'open');
-  await photograph(number, 'sealed');
-  return act(number, 'pack');
-}
-const parcel = { courier: 'India Post', trackingNumber: 'EX123456789IN', trackingUrl: null };
-const codeOf = async (answer: Response) =>
-  ((await answer.json()) as { error?: { code: string } }).error?.code ?? null;
+startStaff();
 
 describe('packing and sending', () => {
   it('takes an order from paid to delivered, with stock, story and email', async () => {

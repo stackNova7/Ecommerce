@@ -97,7 +97,10 @@ laptopRazorpay.post('/v1/payments/:id/refund', async (c) => {
       .where(and(eq(devRazorpay.parent, parent), sql`${devRazorpay.content}->>'receipt' = ${receipt}`));
     if (earlier && c.req.header('x-refund-idempotency') === receipt) return c.json(earlier.content);
     if (earlier) return c.json(refuse('Duplicate receipt found for this refund request.'), 400);
-    if (amount > Number(payment['amount'])) {
+    const { rows } = await db.execute<{ sent: number }>(sql`
+      select coalesce(sum((content->>'amount')::int), 0)::int as sent from dev_razorpay
+      where parent = ${parent} and content->>'status' <> 'failed'`);
+    if (amount > Number(payment['amount']) - rows[0]!.sent) {
       return c.json(refuse('The refund amount provided is greater than amount captured.'), 400);
     }
     const content = {
@@ -106,13 +109,25 @@ laptopRazorpay.post('/v1/payments/:id/refund', async (c) => {
       amount,
       payment_id: parent,
       receipt,
-      status: 'processed',
+      status: 'pending',
+      acquirer_data: { arn: null },
       created_at: seconds(),
     };
     await db.insert(devRazorpay).values({ id: content.id, parent, content });
     return c.json(content);
   });
 });
+
+/** The bank has it by the time somebody asks. */
+laptopRazorpay.get('/v1/refunds/:id', (c) =>
+  withDb(c.env.DB, async (db) => {
+    const refund = await read(db, c.req.param('id'));
+    if (!refund) return c.json(refuse('The id provided does not exist'), 400);
+    if (refund['status'] !== 'pending') return c.json(refund);
+    const arn = String(refund['created_at']).padStart(12, '0');
+    return c.json({ ...refund, status: 'processed', acquirer_data: { arn } });
+  }),
+);
 
 const Trying = z.object({ orderId: z.string(), succeeds: z.boolean(), notify: z.boolean().default(true) });
 

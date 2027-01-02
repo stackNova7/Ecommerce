@@ -13,14 +13,13 @@ import {
   owner,
   pay,
   place,
-  press,
   rows,
   setStock,
   shop,
   startFresh,
-  totalFor,
   view,
 } from './ordering.ts';
+import { askForCash, buy } from './staff.ts';
 
 startFresh();
 afterEach(() => owner.query('update sellers set legal_name = null, address = null'));
@@ -40,22 +39,6 @@ const emails = (order: string) =>
 const confirmations = async (order: string) =>
   (await emails(order)).filter((email) => !/confirm your order/.test(email.subject));
 
-/** Orders and pays online, as a shopper does. */
-async function buy(items?: Parameters<typeof shop>[0], part: object = {}) {
-  const jar = await shop(items);
-  const placed = await place(jar, part);
-  const { result } = await pay(placed);
-  await bring(placed.number, result, jar);
-  return { jar, number: placed.number };
-}
-/** Orders in cash. Answers with the cookie of the link in the email too. */
-async function buyInCash() {
-  const jar = await shop();
-  const answer = await press(jar, { method: 'cash', totalPaise: (await totalFor(jar)) + 3000 });
-  const { number } = (await answer.json()) as { number: string };
-  const key = /\?key=(\w+)/.exec((await emails(number))[0].body)![1];
-  return { jar, number, link: `zuno.order=${number}.${key}` };
-}
 const act = (number: string, what: string, cookie: string) =>
   send(`/orders/${number}/${what}`, {}, { cookie });
 
@@ -154,7 +137,7 @@ describe('a paid order', () => {
 
 describe('a cash order', () => {
   it('gets its invoice and the email once it is confirmed', async () => {
-    const { number, link } = await buyInCash();
+    const { number, link } = await askForCash();
     expect(await invoices(number)).toHaveLength(0);
     await act(number, 'confirm', link);
     await act(number, 'confirm', link);
@@ -167,7 +150,7 @@ describe('a cash order', () => {
     expect(email.body).toContain('Cash on delivery: ₹30\nTotal: ₹1,378');
   });
   it('gets another invoice when it is paid online later, and the first is cancelled', async () => {
-    const { number, link } = await buyInCash();
+    const { number, link } = await askForCash();
     await act(number, 'confirm', link);
     const answer = (await (await act(number, 'online', link)).json()) as {
       order: { payment: Parameters<typeof pay>[0]['payment'] };
@@ -191,7 +174,7 @@ describe('a cash order', () => {
     expect(paid.body).not.toMatch(/ready in cash/);
   });
   it('has one invoice when it was paid online before anyone confirmed it', async () => {
-    const { number, jar } = await buyInCash();
+    const { number, jar } = await askForCash();
     const answer = (await (await act(number, 'online', jar)).json()) as {
       order: { payment: Parameters<typeof pay>[0]['payment'] };
     };

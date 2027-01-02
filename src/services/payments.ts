@@ -5,9 +5,7 @@ import { useLimit } from '../db/queries/limits.ts';
 import {
   closeOrder,
   dueOrders,
-  markRefundSent,
   openForPayment,
-  readRefund,
   remind,
   setCheck,
   setRazorpayOrder,
@@ -15,6 +13,14 @@ import {
   type Order,
   type Payment,
 } from '../db/queries/orders.ts';
+import {
+  markRefundSent,
+  noteRefund,
+  readRefund,
+  refundsToAskAbout,
+  warnAboutRefunds,
+  type RazorpayRefund,
+} from '../db/queries/refunds.ts';
 import { paymentEvents } from '../db/schema.ts';
 import {
   canSwitchToOnline,
@@ -30,6 +36,8 @@ import {
   listRazorpayPayments,
   PaymentEntity,
   razorpayFrom,
+  readRazorpayRefund,
+  RefundEntity,
   sendRazorpayRefund,
   type Razorpay,
   type RazorpaySettings,
@@ -173,8 +181,11 @@ async function warnAboutNotifications(db: Db) {
 
 /* Notifications */
 
-/** The three that say how a payment ended. Others are accepted and left alone. */
-const endings = ['payment.captured', 'payment.failed', 'order.paid'];
+/** These say how a payment or a refund ended. Others are accepted and left alone. */
+const paymentEnds = ['payment.captured', 'payment.failed', 'order.paid'];
+const refundEnds = ['refund.processed', 'refund.failed'];
+
+type Message = { event?: unknown; payload?: Record<string, { entity?: unknown } | undefined> } | null;
 
 /** Saves a notification once. Answers with the key of the work to do, or null when there is none. */
 export async function saveNotification(
@@ -182,16 +193,19 @@ export async function saveNotification(
   eventId: string | null,
   message: unknown,
 ): Promise<string | null> {
-  const event = message as { event?: unknown; payload?: { payment?: { entity?: unknown } } } | null;
+  const event = message as Message;
   const type = String(event?.event);
-  if (!endings.includes(type)) return null;
-  const payment = PaymentEntity.safeParse(event?.payload?.payment?.entity).data;
-  if (!payment) return null;
+  const content = paymentEnds.includes(type)
+    ? PaymentEntity.safeParse(event?.payload?.['payment']?.entity).data
+    : refundEnds.includes(type)
+      ? RefundEntity.safeParse(event?.payload?.['refund']?.entity).data
+      : null;
+  if (!content) return null;
   // The id is in a header. Without it, the payment and what happened to it say the same.
-  const id = (eventId ?? `${type}:${payment.id}`).slice(0, 100);
+  const id = (eventId ?? `${type}:${content.id}`).slice(0, 100);
   const key = `event:${id}`;
   return db.transaction(async (tx) => {
-    const saved = await tx.insert(paymentEvents).values({ id, type, content: payment }).onConflictDoNothing();
+    const saved = await tx.insert(paymentEvents).values({ id, type, content }).onConflictDoNothing();
     if (!saved.rowCount) return null;
     await addJob(tx, key, { type: 'payment_event', content: { eventId: id } });
     return key;
@@ -202,7 +216,8 @@ export async function processNotification(db: Db, eventId: string) {
   const mine = eq(paymentEvents.id, eventId);
   const [event] = await db.select().from(paymentEvents).where(mine);
   if (!event || event.processedAt) return;
-  await settlePayment(db, event.content as Payment);
+  if (refundEnds.includes(event.type)) await noteRefund(db, event.content as RazorpayRefund);
+  else await settlePayment(db, event.content as Payment);
   await db
     .update(paymentEvents)
     .set({ processedAt: sql`now()` })
@@ -213,14 +228,28 @@ export async function processNotification(db: Db, eventId: string) {
 
 export async function sendRefund(db: Db, settings: RazorpaySettings, refundId: string) {
   const refund = await readRefund(db, refundId);
-  if (!refund || refund.status !== 'waiting') return;
+  if (!refund?.razorpayPaymentId || refund.status !== 'waiting') return;
   const razorpay = razorpayFrom(settings);
   if (!razorpay) throw new Error('Payments are not set up.');
-  const razorpayId = await sendRazorpayRefund(razorpay, {
-    key: refund.id,
+  const sent = await sendRazorpayRefund(razorpay, {
+    key: refund.attempt ? `${refund.id}-${refund.attempt}` : refund.id,
     paymentId: refund.razorpayPaymentId,
     amountPaise: refund.amountPaise,
     number: refund.number,
   });
-  await markRefundSent(db, refund, razorpayId);
+  await markRefundSent(db, refund, sent);
+}
+
+/** Runs every hour: asks where sent refunds are, and tells the owner about those nearly late. */
+export async function followRefunds(db: Db, settings: RazorpaySettings): Promise<void> {
+  await warnAboutRefunds(db);
+  const razorpay = razorpayFrom(settings);
+  if (!razorpay) return;
+  for (const id of await refundsToAskAbout(db)) {
+    try {
+      await noteRefund(db, await readRazorpayRefund(razorpay, id));
+    } catch (error) {
+      logError('Razorpay did not say where a refund is', error);
+    }
+  }
 }

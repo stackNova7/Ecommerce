@@ -4,14 +4,16 @@ import { setCartCount, type CartAnswer } from '../../client/cart.ts';
 import { keepDraft } from '../../client/checkout-draft.ts';
 import { openPayment } from '../../client/payment.ts';
 import type { PaymentResult } from '../../domain/checkout-input.ts';
-import { clockTime, exactTime } from '../../domain/dates.ts';
+import { clockTime, exactTime, fullDate } from '../../domain/dates.ts';
 import { formatRupees } from '../../domain/money.ts';
 import { shortDate } from '../../domain/price-history.ts';
 import { t } from '../../i18n/index.ts';
 import type { OrderView } from '../../services/order-page.ts';
 import './checkout.css';
+import { CancelOrder } from './CancelOrder.tsx';
 import { OrderDetails } from './OrderDetails.tsx';
 import { Parcel } from './Parcel.tsx';
+import { RefundFacts, ReturnCard } from './ReturnCard.tsx';
 
 type OrderAnswer = { order: OrderView };
 
@@ -27,14 +29,14 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
   const [order, setOrder] = useState(first);
   /** Razorpay's window said "paid", and the money is not confirmed yet. */
   const [isChecking, setChecking] = useState(ended === 'paid');
-  const [busy, setBusy] = useState<'pay' | 'confirm' | 'email' | null>(null);
+  const [busy, setBusy] = useState<'pay' | 'confirm' | 'email' | 'cancel' | null>(null);
   const [message, setMessage] = useState(ended === 'blocked' ? t('order.windowBlocked') : '');
   const [isSentAgain, setSentAgain] = useState(false);
   const news = useRef<HTMLHeadingElement>(null);
   /** What the payment window gave us, until the store has it. */
   const proof = useRef<PaymentResult | null>(null);
   const page = `/api/orders/${order.number}`;
-  const { status, refund, cash } = order;
+  const { status, refund, cash, cancelledBy } = order;
   const isUnpaid = status === 'awaiting_payment' || (isChecking && cash !== null);
   const isUnconfirmed = status === 'awaiting_confirmation';
 
@@ -89,6 +91,19 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
     };
   }, [isUnpaid, isUnconfirmed, busy]);
 
+  // A parcel moves while the page lies open in another tab.
+  const isMoving = status === 'confirmed' || status === 'packed' || status === 'shipped';
+  useEffect(() => {
+    if (!isMoving) return;
+    const comeBack = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const answer = await get<OrderAnswer>(page);
+      if (answer.ok) setOrder(answer.data.order);
+    };
+    document.addEventListener('visibilitychange', comeBack);
+    return () => document.removeEventListener('visibilitychange', comeBack);
+  }, [isMoving]);
+
   useEffect(() => {
     if (status !== 'confirmed' && status !== 'awaiting_confirmation') return;
     setMessage('');
@@ -134,6 +149,13 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
   async function confirm() {
     if (busy) return;
     const answer = await change('confirm', 'confirm');
+    setBusy(null);
+    if (answer.ok) news.current?.focus();
+  }
+
+  async function cancel() {
+    if (busy) return;
+    const answer = await change('cancel', 'cancel');
     setBusy(null);
     if (answer.ok) news.current?.focus();
   }
@@ -186,7 +208,23 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
             t('order.deliveredText', { date: exactTime(order.shipment?.deliveredAt ?? order.placedAt) }),
           ],
           expired: refund ? [refundTitle, refundText] : [t('order.expired'), t('order.expiredText')],
-          cancelled: refund ? [refundTitle, refundText] : [t('order.cancelled'), t('order.cancelledText')],
+          cancelled:
+            refund && refund.reason !== 'cancelled' && refund.reason !== 'store_cancelled'
+              ? [refundTitle, refundText]
+              : [
+                  t('order.cancelled'),
+                  t(
+                    cancelledBy === 'customer'
+                      ? refund
+                        ? 'order.cancelledRefund'
+                        : 'order.cancelledByYou'
+                      : cancelledBy === 'store'
+                        ? refund
+                          ? 'order.cancelledRefundStore'
+                          : 'order.cancelledByStore'
+                        : 'order.cancelledText',
+                  ),
+                ],
           held: [t('order.held'), t('order.heldText', { email: order.email })],
         }[status];
 
@@ -265,7 +303,26 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
           {refundTitle}. {refundText}
         </p>
       )}
+      {refund && <RefundFacts refund={refund} />}
+      {order.returns.map((one) => (
+        <ReturnCard key={one.id} one={one} number={order.number} />
+      ))}
       <Parcel order={order} />
+      {order.returnable && (
+        <p>
+          <a className="more" href={`/orders/${order.number}/return`}>
+            {t('order.sendBack')}
+          </a>{' '}
+          <span className="soft">{t('order.sendBackUntil', { date: fullDate(order.returnable.by) })}</span>
+        </p>
+      )}
+      {order.canCancel && !isUnpaid && (
+        <CancelOrder
+          paidPaise={cash ? 0 : order.totalPaise}
+          busy={busy === 'cancel'}
+          cancel={() => void cancel()}
+        />
+      )}
       <OrderDetails order={order} />
     </div>
   );

@@ -7,12 +7,14 @@ import { adminBusiness } from './admin-business.ts';
 import { adminCoupons } from './admin-coupons.ts';
 import { adminDelivery } from './admin-delivery.ts';
 import { adminOrders } from './admin-orders.ts';
+import { adminReturns } from './admin-returns.ts';
 import { admin, laptopPhotos } from './admin.ts';
 import { cart } from './cart.ts';
 import { checkout } from './checkout.ts';
 import { problem } from './errors.ts';
 import { laptopRazorpay } from './laptop-razorpay.ts';
 import { login } from './login.ts';
+import { orders } from './orders.ts';
 import { razorpayNotifications } from './razorpay.ts';
 import { shopper } from './shopper.ts';
 import type { ApiEnv } from './types.ts';
@@ -45,6 +47,7 @@ api.get('/delivery/zones', async (c) => {
 
 api.route('/', shopper);
 api.route('/', checkout);
+api.route('/', orders);
 api.route('/cart', cart);
 api.route('/login', login);
 // Google sends people back here. The login library checks the answer and signs them in.
@@ -58,6 +61,7 @@ api.route('/admin', adminDelivery);
 api.route('/admin', adminCoupons);
 api.route('/admin', adminBusiness);
 api.route('/admin', adminOrders);
+api.route('/admin', adminReturns);
 api.route('/photos', laptopPhotos);
 
 api.all('*', (c) => problem(c, 404, 'notFoundTitle'));

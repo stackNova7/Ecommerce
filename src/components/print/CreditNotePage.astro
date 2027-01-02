@@ -1,0 +1,52 @@
+---
+import type { CreditNote } from '../../domain/invoice.ts';
+import { fullDate } from '../../domain/dates.ts';
+import { formatRupees } from '../../domain/money.ts';
+import { t } from '../../i18n/index.ts';
+import Statement from './Statement.astro';
+
+type Props = { note: CreditNote; back: string };
+const { note, back } = Astro.props;
+const { seller, order, buyer, invoice, lines, extrasPaise, totalPaise } = note.content;
+---
+
+<Statement
+  title={t('creditNote.title', { number: note.number })}
+  heading={t('creditNote.heading')}
+  facts={[
+    [t('invoice.number'), note.number],
+    [t('invoice.date'), fullDate(note.issuedAt)],
+    [t('invoice.order'), order.number],
+    [t('creditNote.for'), invoice.number],
+  ]}
+  amountLabel={t('creditNote.paid')}
+  lines={lines.map(({ paidPaise, ...line }) => ({ ...line, amountPaise: paidPaise }))}
+  {...{ seller, buyer, back }}
+>
+  <dl class="numbers">
+    {extrasPaise > 0 && (
+      <div>
+        <dt>{t('creditNote.extras')}</dt>
+        <dd>{formatRupees(extrasPaise)}</dd>
+      </div>
+    )}
+    <div>
+      <dt>{t('creditNote.total')}</dt>
+      <dd>
+        <strong>{formatRupees(totalPaise)}</strong>
+      </dd>
+    </div>
+  </dl>
+</Statement>
+
+<style>
+  dl {
+    display: grid;
+    gap: 12px;
+  }
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+  }
+</style>

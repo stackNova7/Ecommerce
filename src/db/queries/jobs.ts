@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
+import type { ReturnStatus } from '../../domain/returns.ts';
 import type { Db } from '../client.ts';
 import { jobs } from '../schema.ts';
 
@@ -9,7 +10,9 @@ export type Job =
   | { type: 'payment_event'; content: { eventId: string } }
   | { type: 'cash_email'; content: { orderId: string; isReminder: boolean } }
   | { type: 'confirmation_email'; content: { orderId: string; isPaidLater: boolean } }
-  | { type: 'sent_email'; content: { orderId: string } };
+  | { type: 'sent_email'; content: { orderId: string } }
+  | { type: 'cancelled_email'; content: { orderId: string } }
+  | { type: 'return_email'; content: { returnId: string; status: ReturnStatus } };
 export type TakenJob = Job & { id: string; key: string; attempts: number };
 
 /** Minutes to wait after each try that fails. After the last one the job stays for the owner. */

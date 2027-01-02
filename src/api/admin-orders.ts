@@ -1,10 +1,12 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { withDb, type Db } from '../db/client.ts';
+import { cancelledKey, cancelOrder } from '../db/queries/orders.ts';
 import {
   addPackingPhoto,
   changeShipment,
   countOrders,
+  findPackingPhoto,
   listStaffOrders,
   markDelivered,
   markPacked,
@@ -16,8 +18,8 @@ import {
 import { fieldProblems } from '../domain/fields.ts';
 import { groupNames, mostPackingPhotos, packerGroups, PhotoInput, ShipmentInput } from '../domain/packing.ts';
 import { findStaffOrder, viewStaffOrder } from '../services/order-desk.ts';
-import { openPackingPhoto, planUpload } from '../services/photos.ts';
-import { keepOnLaptop, staffOnly } from './admin.ts';
+import { openPrivatePhoto, planUpload } from '../services/photos.ts';
+import { keepOnLaptop, ownerJustNow, staffOnly } from './admin.ts';
 import { problem } from './errors.ts';
 import { body, idOf } from './input.ts';
 import { sendNow } from './send-now.ts';
@@ -103,13 +105,13 @@ adminOrders.get(`${one}/photos/:id`, anyStaff, async (c) => {
   if (!wanted) return problem(c, 404, 'notFound');
   return withDb(c.env.DB, async (db) => {
     const order = await findStaffOrder(db, c.req.param('number'), c.var.viewer.role!);
-    const photo = order && (await openPackingPhoto(db, c.env, order.id, wanted));
-    return photo ?? problem(c, 404, 'notFound');
+    const source = order && (await findPackingPhoto(db, order.id, wanted));
+    return (source && (await openPrivatePhoto(db, c.env, source))) || problem(c, 404, 'notFound');
   });
 });
 
 adminOrders.post(`${one}/pack`, packers, async (c) => {
-  const needPhotos = (await planUpload(c.env, { isPrivate: true })) !== null;
+  const needPhotos = (await planPhoto(c)) !== null;
   return step(c, (db, number) => markPacked(db, number, c.var.viewer.id, { needPhotos }));
 });
 
@@ -131,11 +133,24 @@ adminOrders.post(`${one}/delivered`, staffOnly('owner'), async (c) =>
   step(c, (db, number) => markDelivered(db, number, c.var.viewer.id)),
 );
 
+/** What was paid goes back by itself, so this asks for a fresh sign-in like every refund. */
+adminOrders.post(`${one}/cancel`, ownerJustNow(), async (c) =>
+  withDb(c.env.DB, async (db) => {
+    const order = await findStaffOrder(db, c.req.param('number'), 'owner');
+    if (!order) return problem(c, 404, 'notFound');
+    if (!(await cancelOrder(db, order.id, c.var.viewer.id))) return problem(c, 409, 'orderChanged');
+    sendNow(c, cancelledKey(order.id));
+    return c.json({ order: await readFor(c, db) });
+  }),
+);
+
 /* Uploading */
 
+const planPhoto = (c: C) => planUpload(c.env, '/api/admin/orders/photos/laptop', { folder: 'packing' });
+
 adminOrders.post('/orders/photos', packers, async (c) => {
-  const plan = await planUpload(c.env, { isPrivate: true });
+  const plan = await planPhoto(c);
   return plan ? c.json(plan) : problem(c, 503, 'photosOff');
 });
 
-adminOrders.post('/orders/photos/laptop', packers, (c) => keepOnLaptop(c, true));
+adminOrders.post('/orders/photos/laptop', packers, (c) => keepOnLaptop(c, 'packing'));

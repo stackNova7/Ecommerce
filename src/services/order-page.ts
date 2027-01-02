@@ -7,14 +7,23 @@ import {
   readOrderDetails,
   type Order,
   type OrderLine,
-  type OrderRefund,
   type Visitor,
 } from '../db/queries/orders.ts';
+import type { OrderRefund } from '../db/queries/refunds.ts';
+import { readReturnable, readReturns, type Return } from '../db/queries/returns.ts';
 import { readEvents, readPackingPhotos, readShipment, type Shipment } from '../db/queries/packing.ts';
 import type { OrderAddress } from '../db/schema.ts';
-import { canSwitchToOnline, onlinePrice, orderNumber, type OrderStatus } from '../domain/order.ts';
+import {
+  canCancel,
+  canSwitchToOnline,
+  onlinePrice,
+  orderNumber,
+  type OrderReason,
+  type OrderStatus,
+} from '../domain/order.ts';
 import type { PhotoKind } from '../domain/packing.ts';
 import { pictureUrl } from '../domain/pictures.ts';
+import type { Returnable, ReturnStatus } from '../domain/returns.ts';
 import { isOrderKey, type OrderLink } from './order-link.ts';
 import { checkOrder, paymentWindow, type PaymentWindow } from './payments.ts';
 import { razorpayFrom, type RazorpaySettings } from './razorpay.ts';
@@ -45,6 +54,9 @@ export async function findFor(
   return order ? { order, byLink: false } : null;
 }
 
+/** A return without the names of staff. */
+export type ReturnView = Omit<Return, 'events'> & { reached: Partial<Record<ReturnStatus, number>> };
+
 /** What the shopper sees. */
 export type OrderView = {
   number: string;
@@ -70,6 +82,12 @@ export type OrderView = {
   shipment: Shipment | null;
   /** Taken when it was packed. They are shown once the box is closed. */
   photos: { id: string; kind: PhotoKind; url: string }[];
+  canCancel: boolean;
+  /** Null also when it was cancelled because nobody confirmed it in time. */
+  cancelledBy: 'customer' | 'store' | null;
+  /** What can still be sent back, and until when. */
+  returnable: { by: number; items: Returnable[] } | null;
+  returns: ReturnView[];
   /** Set while the payment window can be opened. */
   payment: PaymentWindow | null;
   /** Set for an order that is to be paid in cash. */
@@ -90,8 +108,18 @@ export async function viewOrder(
   const { lines, refund } = await readOrderDetails(db, order.id);
   const razorpay = razorpayFrom(settings);
   const reached: OrderView['reached'] = {};
-  for (const { status, at } of await readEvents(db, order.id)) reached[status] ??= at;
+  const events = await readEvents(db, order.id);
+  for (const { status, at } of events) reached[status] ??= at;
+  const has = (reason: OrderReason) => events.some((event) => event.reason === reason);
   const photos = reached.packed ? await readPackingPhotos(db, order.id) : [];
+  const returns = (await readReturns(db, order.id)).map(({ orderId: _, events, ...one }) => {
+    const path = `/api/orders/${order.number}/returns/${one.id}/photos`;
+    return {
+      ...one,
+      photos: one.photos.map((_, index) => `${path}/${index}`),
+      reached: Object.fromEntries(events.map(({ status, at }) => [status, at])),
+    };
+  });
   return {
     number: order.number,
     status: order.status,
@@ -117,6 +145,10 @@ export async function viewOrder(
     hasInvoice: (await readInvoice(db, order.id)) !== null,
     reached,
     shipment: await readShipment(db, order.id),
+    canCancel: canCancel(order.status),
+    cancelledBy: has('cancelled_by_customer') ? 'customer' : has('cancelled_by_store') ? 'store' : null,
+    returnable: await readReturnable(db, order),
+    returns,
     photos: photos.map(({ id, kind }) => ({ id, kind, url: `/api/orders/${order.number}/photos/${id}` })),
     payment: razorpay && paymentWindow(razorpay, order),
     cash:

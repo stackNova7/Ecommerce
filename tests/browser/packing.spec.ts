@@ -1,16 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { checkLayout, openAsOwner } from './helpers.ts';
-import {
-  emailFor,
-  fillAddress,
-  goToCheckout,
-  linkFor,
-  makeRoom,
-  news,
-  numberOf,
-  payButton,
-  pressIn,
-} from './ordering.ts';
+import { buy, emailFor, linkFor, makeRoom, news } from './ordering.ts';
 
 const problems: string[] = [];
 test.beforeEach(async ({ page }) => {
@@ -19,16 +9,6 @@ test.beforeEach(async ({ page }) => {
   await makeRoom();
 });
 test.afterEach(() => expect(problems).toEqual([]));
-
-async function buy(page: Page, email: string) {
-  await goToCheckout(page);
-  await page.getByLabel('Email').fill(email);
-  await fillAddress(page);
-  await payButton(page).click();
-  await pressIn(page, 'Pay');
-  await expect(news(page)).toHaveText('Thank you, your order is confirmed');
-  return numberOf(page);
-}
 
 test('an order is packed, photographed, labelled and sent, and its customer follows it', async ({
   page,

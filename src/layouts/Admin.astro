@@ -8,6 +8,8 @@ type Props = { title: string; role: StaffRole | null };
 const { title, role } = Astro.props;
 const pages: [path: string, text: TextKey][] = [
   ['/admin/orders', 'admin.orders'],
+  ...(role !== 'packer' ? ([['/admin/returns', 'admin.returns']] as [string, TextKey][]) : []),
+  ...(role === 'owner' ? ([['/admin/refunds', 'admin.refunds']] as [string, TextKey][]) : []),
   ['/admin', 'admin.products'],
   ...(role === 'owner'
     ? ([

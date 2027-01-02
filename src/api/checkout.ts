@@ -1,40 +1,27 @@
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { z } from 'zod';
-import { withDb, type Db } from '../db/client.ts';
+import { withDb } from '../db/client.ts';
 import { saveAddress } from '../db/queries/addresses.ts';
 import { useLimit } from '../db/queries/limits.ts';
-import {
-  addCashEmail,
-  cashEmailKey,
-  confirmationKey,
-  confirmCash,
-  placeOrder,
-  readOrder,
-  setCheck,
-  type Visitor,
-} from '../db/queries/orders.ts';
-import { CheckoutInput, PaymentResult } from '../domain/checkout-input.ts';
+import { cashEmailKey, confirmationKey, placeOrder } from '../db/queries/orders.ts';
+import { CheckoutInput } from '../domain/checkout-input.ts';
 import { couponText } from '../domain/coupon.ts';
 import { fieldProblems } from '../domain/fields.ts';
 import { mostUnconfirmed } from '../domain/order.ts';
 import { t } from '../i18n/index.ts';
-import { findFor, openOrder, viewOrder, type Asker, type Found } from '../services/order-page.ts';
-import { checkOrder, paymentWindow, startPayment, switchToOnline } from '../services/payments.ts';
+import { paymentWindow, startPayment } from '../services/payments.ts';
 import { isPerson } from '../services/person-check.ts';
-import { openPackingPhoto } from '../services/photos.ts';
-import { isPaidResult, razorpayFrom } from '../services/razorpay.ts';
+import { razorpayFrom } from '../services/razorpay.ts';
 import { problem } from './errors.ts';
-import { body, Email, idOf, visitorAddress } from './input.ts';
+import { body, Email, visitorAddress } from './input.ts';
 import { sendNow } from './send-now.ts';
 import type { ApiEnv } from './types.ts';
-import { linkFrom, visitorFrom } from './visitor.ts';
+import { visitorFrom } from './visitor.ts';
 
 /** Every order keeps pieces from others for a while, so nobody may place them by the hundred. */
 const newOrders = { max: 40, minutes: 60 };
 /** Fewer in cash, because those keep them for days. */
 const newCashOrders = { max: 10, minutes: 60 };
-/** The email goes to an address somebody typed, so it cannot be sent again and again. */
-const emailsAgain = { max: 3, minutes: 7 * 24 * 60 };
 
 const GuestEmail = z.object({ email: Email });
 
@@ -109,99 +96,3 @@ checkout.post('/checkout', async (c) => {
     return c.json({ number: order.number, payment: paymentWindow(razorpay, order) });
   });
 });
-
-async function askerOf(c: Context<ApiEnv>, db: Db): Promise<Asker> {
-  const { holder, viewer } = await visitorFrom(c, db);
-  const visitor = viewer ? { userId: viewer.id, email: viewer.email } : (holder as Visitor | null);
-  return { visitor, link: linkFrom(c.req.raw.headers) };
-}
-
-checkout.get('/orders/:number', (c) =>
-  withDb(c.env.DB, async (db) => {
-    const order = await openOrder(db, c.env, await askerOf(c, db), c.req.param('number'));
-    return order ? c.json({ order }) : problem(c, 404, 'notFound');
-  }),
-);
-
-/** Finds the order, lets `work` change it, and answers with how it is then. */
-const change = (
-  c: Context<ApiEnv>,
-  number: string,
-  work: (db: Db, found: Found) => Promise<Response | void>,
-): Promise<Response> =>
-  withDb(c.env.DB, async (db) => {
-    const found = await findFor(db, c.env, await askerOf(c, db), number);
-    if (!found) return problem(c, 404, 'notFound');
-    const refused = await work(db, found);
-    if (refused) return refused;
-    const order = (await readOrder(db, found.order.id))!;
-    return c.json({ order: await viewOrder(db, c.env, { ...found, order }) });
-  });
-
-/** What Razorpay's window gave the browser after paying. */
-checkout.post('/orders/:number/payment', async (c) => {
-  const razorpay = razorpayFrom(c.env);
-  const result = PaymentResult.safeParse(await body(c));
-  if (!result.success || !razorpay) return problem(c, 400, 'request');
-
-  return change(c, c.req.param('number'), async (db, { order }) => {
-    if (!order.razorpayOrderId) return problem(c, 404, 'notFound');
-    // Our own record says which order this is, so a payment for a cheaper order cannot be used here.
-    if (!(await isPaidResult(razorpay, order.razorpayOrderId, result.data))) {
-      return problem(c, 400, 'paymentNotProven');
-    }
-    await checkOrder(db, razorpay, order);
-    const after = (await readOrder(db, order.id))!;
-    if (after.status === 'awaiting_payment' || after.method === 'cash') {
-      // The bank said yes and Razorpay is still collecting the money, which takes seconds.
-      await setCheck(db, after.id, new Date(Date.now() + 15_000));
-    }
-    // A cash order paid before it was confirmed gets the first email, and one paid later the second.
-    sendNow(c, confirmationKey(order.id, false), confirmationKey(order.id, true));
-    return;
-  });
-});
-
-/** A packing photo, for whoever may open the order. */
-checkout.get('/orders/:number/photos/:id', async (c) => {
-  const wanted = idOf(c);
-  if (!wanted) return problem(c, 404, 'notFound');
-  return withDb(c.env.DB, async (db) => {
-    const found = await findFor(db, c.env, await askerOf(c, db), c.req.param('number'));
-    const isPacked = found && ['packed', 'shipped', 'delivered'].includes(found.order.status);
-    return (
-      (isPacked && (await openPackingPhoto(db, c.env, found.order.id, wanted))) || problem(c, 404, 'notFound')
-    );
-  });
-});
-
-/* Cash on delivery */
-
-/** Only with the link from the email, because that shows the email arrives and someone wants this. */
-checkout.post('/orders/:number/confirm', (c) =>
-  change(c, c.req.param('number'), async (db, { order, byLink }) => {
-    if (!byLink) return problem(c, 403, 'orderLink');
-    await confirmCash(db, order.id);
-    sendNow(c, confirmationKey(order.id, false));
-    return;
-  }),
-);
-
-checkout.post('/orders/:number/online', (c) =>
-  change(c, c.req.param('number'), async (db, { order }) => {
-    const razorpay = razorpayFrom(c.env);
-    if (!razorpay || !(await switchToOnline(db, razorpay, order))) return problem(c, 502, 'paymentOff');
-    return;
-  }),
-);
-
-checkout.post('/orders/:number/email', (c) =>
-  change(c, c.req.param('number'), async (db, { order }) => {
-    if (order.status !== 'awaiting_confirmation') return;
-    const { allowed } = await useLimit(db, `order-email:${order.id}`, emailsAgain.max, emailsAgain.minutes);
-    if (!allowed) return problem(c, 429, 'emailAgain');
-    await addCashEmail(db, order.id, false);
-    sendNow(c, cashEmailKey(order.id, false));
-    return;
-  }),
-);

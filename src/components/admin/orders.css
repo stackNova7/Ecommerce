@@ -58,11 +58,46 @@
   .queue li {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .refunds .act {
+    grid-column: 1 / -1;
+  }
+}
+
+.refunds {
+  display: grid;
+  gap: 48px;
+}
+.refunds h2 {
+  margin-bottom: 14px;
+  font-size: 25px;
+}
+.refunds .act {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
 }
 
 .desk {
   display: grid;
   gap: 24px;
+}
+.desk .items.plain li {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.desk .photos a,
+.desk .photos img {
+  display: block;
+  width: 100%;
+}
+.desk .photos img {
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--raised);
+}
+.desk .quote {
+  max-width: 62ch;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .desk .news h2 {
   font-size: clamp(26px, 2.6vw, 36px);

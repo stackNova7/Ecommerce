@@ -1,0 +1,16 @@
+---
+import { openShopperOrder } from '../../../../auth/shopper-order.ts';
+import CreditNotePage from '../../../../components/print/CreditNotePage.astro';
+import { readCreditNote } from '../../../../db/queries/invoices.ts';
+import { readReturns } from '../../../../db/queries/returns.ts';
+
+const found = await openShopperOrder(Astro, async (db, { order }) => {
+  const mine = (await readReturns(db, order.id)).find((one) => one.id === Astro.params.id);
+  return mine ? readCreditNote(db, mine.id) : null;
+});
+if (found instanceof Response) return found;
+const back = `/orders/${found.number}`;
+if (!found.data) return Astro.redirect(back);
+---
+
+<CreditNotePage note={found.data} back={back} />

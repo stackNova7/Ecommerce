@@ -9,13 +9,25 @@ import { settings } from '../server.ts';
 
 const next = safeNext(Astro.url.searchParams.get('next'));
 const viewer = await findViewer(settings, Astro.request.headers);
-const staffAgain = next.startsWith('/admin') && staffAccess(viewer) === 'sign_in_again';
+const isAdmin = next.startsWith('/admin');
+const beforeMoney = isAdmin && Boolean(viewer) && Astro.url.searchParams.get('again') === 'money';
+const staffAgain = beforeMoney || (isAdmin && staffAccess(viewer) === 'sign_in_again');
 if (viewer && !staffAgain) return Astro.redirect(next);
 
 Astro.response.headers.set('cache-control', 'private, no-store');
 const googleFailed = Astro.url.searchParams.get('google') === 'failed';
 const withGoogle = Boolean(settings.GOOGLE_CLIENT_ID);
-const lead = t(staffAgain ? 'login.staffAgain' : next.startsWith('/orders/') ? 'login.order' : 'login.lead');
+const lead = t(
+  beforeMoney
+    ? 'login.money'
+    : staffAgain
+      ? 'login.staffAgain'
+      : next.startsWith('/orders/')
+        ? 'login.order'
+        : next === '/account'
+          ? 'login.account'
+          : 'login.lead',
+);
 const personKey = settings.TURNSTILE_SITE_KEY || null;
 ---
 

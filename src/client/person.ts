@@ -20,3 +20,9 @@ export function setSignedIn(yes: boolean) {
     // The browser blocks storage. Saving still works after signing in on each visit.
   }
 }
+
+/** For staff whose sign-in is too old: back to this page afterwards. `isMoney` says why. */
+export function signInAgain(isMoney = false) {
+  const next = encodeURIComponent(location.pathname);
+  location.assign(`/login?next=${next}${isMoney ? '&again=money' : ''}`);
+}

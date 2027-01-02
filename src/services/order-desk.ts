@@ -1,12 +1,6 @@
 import type { StaffRole } from '../auth/viewer.ts';
 import type { Db } from '../db/client.ts';
-import {
-  findOrderByNumber,
-  readOrderDetails,
-  type Order,
-  type OrderLine,
-  type OrderRefund,
-} from '../db/queries/orders.ts';
+import { findOrderByNumber, readOrderDetails, type Order, type OrderLine } from '../db/queries/orders.ts';
 import {
   readEvents,
   readPackingPhotos,
@@ -15,10 +9,13 @@ import {
   type OrderEvent,
   type Shipment,
 } from '../db/queries/packing.ts';
+import type { OrderRefund } from '../db/queries/refunds.ts';
+import { readReturns } from '../db/queries/returns.ts';
 import type { OrderAddress } from '../db/schema.ts';
 import { orderNumber, toCollect, type OrderStatus, type PayMethod } from '../domain/order.ts';
 import { dueAt, mayPackerSee, type PhotoKind } from '../domain/packing.ts';
 import { pictureUrl } from '../domain/pictures.ts';
+import type { ReturnStatus } from '../domain/returns.ts';
 
 /** Null when there is no such order, or when it is none of a packer's business. */
 export async function findStaffOrder(db: Db, number: string, role: StaffRole): Promise<Order | null> {
@@ -51,6 +48,8 @@ export type StaffOrder = {
   shipment: Shipment | null;
   events: OrderEvent[];
   couriers: string[];
+  /** For support and the owner, who handle them. */
+  returnIds: { id: string; status: ReturnStatus }[];
 };
 
 export async function viewStaffOrder(
@@ -94,5 +93,7 @@ export async function viewStaffOrder(
     shipment: await readShipment(db, order.id),
     events,
     couriers: await recentCouriers(db),
+    returnIds:
+      role === 'packer' ? [] : (await readReturns(db, order.id)).map(({ id, status }) => ({ id, status })),
   };
 }

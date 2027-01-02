@@ -28,4 +28,5 @@ begin
   -- An invoice that somebody has is never changed or removed. It can only be marked as cancelled.
   revoke update, delete on public.invoices from zuno_app;
   grant update (cancelled_at) on public.invoices to zuno_app;
+  revoke update, delete on public.credit_notes from zuno_app;
 end $$;

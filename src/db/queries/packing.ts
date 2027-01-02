@@ -139,6 +139,15 @@ export const readPackingPhotos = (db: Db, orderId: string): Promise<PackingPhoto
     .where(eq(packingPhotos.orderId, orderId))
     .orderBy(packingPhotos.kind, packingPhotos.createdAt);
 
+/** Its name where photos are kept, or null when this order has no such photo. */
+export async function findPackingPhoto(db: Db, orderId: string, id: string): Promise<string | null> {
+  const [photo] = await db
+    .select({ source: packingPhotos.source })
+    .from(packingPhotos)
+    .where(and(eq(packingPhotos.id, id), eq(packingPhotos.orderId, orderId)));
+  return photo?.source ?? null;
+}
+
 export type OrderEvent = {
   status: OrderStatus;
   reason: OrderReason;

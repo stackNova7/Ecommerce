@@ -1,0 +1,59 @@
+---
+import '../../../components/admin/orders.css';
+import { openAdmin } from '../../../auth/admin-page.ts';
+import { withDb } from '../../../db/client.ts';
+import { countReturns, listReturns } from '../../../db/queries/returns.ts';
+import { shortDate } from '../../../domain/price-history.ts';
+import { returnGroupNames } from '../../../domain/returns.ts';
+import { t } from '../../../i18n/index.ts';
+import Admin from '../../../layouts/Admin.astro';
+import { settings } from '../../../server.ts';
+
+const viewer = await openAdmin(Astro, 'owner', 'support');
+if (viewer instanceof Response) return viewer;
+const wanted = Astro.url.searchParams.get('group');
+const group = returnGroupNames.find((name) => name === wanted) ?? 'new';
+const { rows, counts } = await withDb(settings.DB, async (db) => ({
+  rows: await listReturns(db, group),
+  counts: await countReturns(db),
+}));
+---
+
+<Admin title={t('admin.returns')} role={viewer.role}>
+  <div class="queue">
+    <nav aria-label={t('returns.groups')}>
+      {returnGroupNames.map((name) => (
+        <a href={`?group=${name}`} aria-current={name === group ? 'page' : undefined}>
+          {t(`returns.group.${name}`)} <span class="numbers">{counts[name]}</span>
+        </a>
+      ))}
+    </nav>
+    {rows.length ? (
+      <ul>
+        {rows.map((row) => (
+          <li>
+            <div>
+              <a href={`/admin/returns/${row.id}`}>{row.number}</a>
+              <p class="soft small">
+                {row.count === 1
+                  ? row.firstItem
+                  : t('orders.itemsMore', { name: row.firstItem, count: row.count })}
+              </p>
+            </div>
+            <div>
+              <p>{row.name}</p>
+              <p class="soft small">{t('returns.asked', { date: shortDate(row.askedAt) })}</p>
+            </div>
+            <p>{t(`return.reason.${row.reason}`)}</p>
+            <div>
+              <p>{t(`returns.status.${row.status}`)}</p>
+              {row.dueAt && <p class="soft small">{t('returns.dueBy', { date: shortDate(row.dueAt) })}</p>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="soft">{t('returns.none')}</p>
+    )}
+  </div>
+</Admin>

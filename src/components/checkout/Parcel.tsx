@@ -1,6 +1,6 @@
-import { exactTime } from '../../domain/dates.ts';
 import { t } from '../../i18n/index.ts';
 import type { OrderView } from '../../services/order-page.ts';
+import { Progress } from './Progress.tsx';
 
 const steps = ['confirmed', 'packed', 'shipped', 'delivered'] as const;
 
@@ -12,22 +12,10 @@ export function Parcel({ order }: { order: OrderView }) {
     { name: t('order.step.placed'), at: order.placedAt },
     ...steps.map((step) => ({ name: t(`order.step.${step}`), at: reached[step] })),
   ];
-  const last = rows.findLastIndex((row) => row.at !== undefined);
   return (
     <section className="parcel" aria-labelledby="parcel-title">
       <h2 id="parcel-title">{t('order.progress')}</h2>
-      <ol>
-        {rows.map(({ name, at }, index) => (
-          <li
-            key={name}
-            className={at === undefined ? 'soft' : undefined}
-            aria-current={index === last ? 'step' : undefined}
-          >
-            <span>{name}</span>
-            <span className="soft small">{at === undefined ? t('order.notYet') : exactTime(at)}</span>
-          </li>
-        ))}
-      </ol>
+      <Progress rows={rows} />
       {shipment && (
         <div className="courier">
           <p>{shipment.courier}</p>
