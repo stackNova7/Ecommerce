@@ -8,6 +8,8 @@ import {
 } from '../../domain/import.ts';
 import { t } from '../../i18n/index.ts';
 import type { Db } from '../client.ts';
+import { aboutProducts } from './about.ts';
+import { note } from './audit.ts';
 import { freeSlugs, readDepartments, readProducts, Refused, writeVersions } from './products.ts';
 import { sellerId } from './seller.ts';
 
@@ -47,7 +49,13 @@ export async function importRows(
       const known = { skus, products: await readProducts(tx, ids), departments: await readDepartments(tx) };
       const { products, problems, leftOut } = readRows(rows, known);
       const changed = products.filter((product) => product.existing).length;
-      if (save && products.length) await write(tx, products, staffId);
+      if (save && products.length) {
+        const before = await aboutProducts(tx, ids);
+        const saved = await write(tx, products, staffId);
+        const after = await aboutProducts(tx, saved);
+        const pairs = saved.map((id) => ({ before: before.get(id) ?? null, after: after.get(id) ?? null }));
+        await note(tx, staffId, 'product', pairs);
+      }
       return { added: products.length - changed, changed, problems, leftOut };
     });
   } catch (error) {
@@ -65,7 +73,8 @@ export async function importRows(
   }
 }
 
-async function write(tx: Db, list: ReadProduct[], staffId: string) {
+/** Answers with the ids of the products. */
+async function write(tx: Db, list: ReadProduct[], staffId: string): Promise<string[]> {
   const added = list.filter((product) => !product.existing);
   const slugs = await freeSlugs(
     tx,
@@ -114,4 +123,5 @@ async function write(tx: Db, list: ReadProduct[], staffId: string) {
     ),
   );
   await writeVersions(tx, versions, staffId);
+  return records.map((record) => record.id);
 }

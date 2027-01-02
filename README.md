@@ -4,7 +4,7 @@
 
 A general store for India: many product types, one seller at launch, prices in rupees, delivery by pincode. It uses free services only.
 
-**Status:** the foundation and the catalogue (stages 1 and 2 of 7) run on a laptop. So does stage 3, from the cart to the invoice, with a stand-in for Razorpay. Of stage 4, orders can be packed, sent, cancelled, returned and paid back, online or by UPI for cash orders. Customers can complain, and the store sees by when it has to answer. Buyers can review what has arrived. Nothing is online yet.
+**Status:** stages 1 to 4 of 7 run on a laptop, with a stand-in for Razorpay: the catalogue, the cart and checkout, packing and sending, returns and refunds, complaints, reviews, reports and staff. The final design is next. Nothing is online yet.
 
 | File                                         | What it holds                                                  |
 | -------------------------------------------- | -------------------------------------------------------------- |
@@ -36,7 +36,7 @@ To open the admin page, give your email a staff role, then sign in with it:
 npm run staff -- you@example.com owner
 ```
 
-Orders is where staff pack and send: take a photo of the open and the closed box, print the label, type in the courier. `packer` and `support` are the other two roles. Packers see only what is to be packed or on its way. Support reads orders and handles returns.
+Orders is where staff pack and send: take a photo of the open and the closed box, print the label, type in the courier. Once there is an owner, others are added under Staff. `packer` and `support` are the other two roles. Packers see only what is to be packed or on its way. Support reads orders and handles returns.
 
 Customers cancel or send things back on the page of their order. Returns holds their requests, and Refunds the money that the owner has to send.
 

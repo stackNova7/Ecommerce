@@ -1,0 +1,81 @@
+---
+import '../../../components/admin/orders.css';
+import { openAdmin } from '../../../auth/admin-page.ts';
+import Button from '../../../components/ui/Button.astro';
+import Field from '../../../components/ui/Field.astro';
+import { withDb } from '../../../db/client.ts';
+import { customerSorts, listCustomers } from '../../../db/queries/customers.ts';
+import { formatRupees } from '../../../domain/money.ts';
+import { shortDate } from '../../../domain/price-history.ts';
+import { t } from '../../../i18n/index.ts';
+import Admin from '../../../layouts/Admin.astro';
+import { settings } from '../../../server.ts';
+
+const viewer = await openAdmin(Astro, 'owner');
+if (viewer instanceof Response) return viewer;
+const asked = Astro.url.searchParams;
+const words = (asked.get('q') ?? '').trim().slice(0, 100);
+const sort = customerSorts.find((name) => name === asked.get('sort')) ?? 'newest';
+const onPage = 40;
+const page = Math.max(1, Number.parseInt(asked.get('page') ?? '1') || 1);
+const rows = await withDb(settings.DB, (db) =>
+  listCustomers(db, { words, sort }, onPage + 1, (page - 1) * onPage),
+);
+const link = (part: { sort?: string; page?: number }) => {
+  const values = { ...(words && { q: words }), ...(sort !== 'newest' && { sort }), ...part };
+  return `?${new URLSearchParams(Object.entries(values).map(([name, value]) => [name, String(value)]))}`;
+};
+---
+
+<Admin title={t('admin.customers')} role={viewer.role}>
+  <div class="queue customers">
+    <form role="search">
+      <Field id="q" label={t('customers.find')} type="search" value={words} />
+      <Button type="submit" quiet>
+        {t('customers.search')}
+      </Button>
+    </form>
+    <nav aria-label={t('customers.sorts')}>
+      {customerSorts.map((name) => (
+        <a href={link({ sort: name })} aria-current={name === sort ? 'page' : undefined}>
+          {t(`customers.sort.${name}`)}
+        </a>
+      ))}
+    </nav>
+    {rows.length ? (
+      <ul>
+        {rows.slice(0, onPage).map((row) => (
+          <li>
+            <div>
+              <a href={`/admin/customers/${row.orderNumber}`}>{row.name}</a>
+              <p class="soft small">{row.city}</p>
+            </div>
+            <div>
+              <p>{row.email}</p>
+              <p class="soft small numbers">{row.phone}</p>
+            </div>
+            <div>
+              <p class="numbers">{t('customers.spent', { amount: formatRupees(row.spentPaise) })}</p>
+              <p class="soft small">
+                {[
+                  row.orders === 1 ? t('customers.orderOne') : t('customers.orders', { count: row.orders }),
+                  row.cancelled && t('customers.cancelled', { count: row.cancelled }),
+                  row.cameBack && t('customers.cameBack', { count: row.cameBack }),
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+              </p>
+            </div>
+            <p class="soft small">{t('customers.last', { date: shortDate(row.lastAt) })}</p>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="soft">{t(words ? 'customers.notFound' : 'customers.none')}</p>
+    )}
+    <nav aria-label={t('customers.pages')}>
+      {page > 1 && <a href={link({ page: page - 1 })}>{t('customers.newer')}</a>}
+      {rows.length > onPage && <a href={link({ page: page + 1 })}>{t('customers.older')}</a>}
+    </nav>
+  </div>
+</Admin>

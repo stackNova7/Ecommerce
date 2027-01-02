@@ -4,6 +4,8 @@ import { defineMiddleware } from 'hono/handler';
 import { z } from 'zod';
 import { findViewer, isFresh, staffAccess, type StaffRole } from '../auth/viewer.ts';
 import { withDb } from '../db/client.ts';
+import { aboutDepartment, aboutProduct } from '../db/queries/about.ts';
+import { logged } from '../db/queries/audit.ts';
 import { listStock } from '../db/queries/catalogue.ts';
 import {
   readDepartments,
@@ -70,7 +72,15 @@ const save = async (c: Context<ApiEnv>, existing?: { id: string; changedAt: stri
       if (!department) return { kind: 'fields', fields: fieldOf('departmentId', 'input.department') };
       const { kept, problems } = checkDetails(product.attributes, department.details);
       if (Object.keys(problems).length) return { kind: 'fields', fields: problems };
-      return saveProduct(db, { ...product, attributes: kept }, c.var.viewer.id, existing);
+      return logged(
+        db,
+        c.var.viewer.id,
+        'product',
+        aboutProduct,
+        existing?.id ?? null,
+        (tx) => saveProduct(tx, { ...product, attributes: kept }, c.var.viewer.id, existing),
+        (saved) => (saved.kind === 'saved' ? saved.id : null),
+      );
     },
   );
 
@@ -144,7 +154,17 @@ admin.get('/departments', owner, async (c) =>
 const storeDepartment = async (c: Context<ApiEnv>, wanted?: string) => {
   const input = DepartmentInput.safeParse(await body(c));
   if (!input.success) return problem(c, 400, 'fields', {}, fieldProblems(input.error));
-  const saved = await withDb(c.env.DB, (db) => saveDepartment(db, input.data, wanted));
+  const saved = await withDb(c.env.DB, (db) =>
+    logged(
+      db,
+      c.var.viewer.id,
+      'department',
+      aboutDepartment,
+      wanted ?? null,
+      (tx) => saveDepartment(tx, input.data, wanted),
+      (id) => id,
+    ),
+  );
   return saved ? c.json({ id: saved }) : problem(c, 404, 'notFound');
 };
 admin.post('/departments', owner, (c) => storeDepartment(c));

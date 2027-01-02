@@ -16,6 +16,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { complaintStatuses, complaintTopics } from '../domain/complaint.ts';
+import { logKinds, type Change } from '../domain/log.ts';
 import type { CreditNoteContent, InvoiceContent } from '../domain/invoice.ts';
 import { orderReasons, orderStatuses, payMethods, refundReasons } from '../domain/order.ts';
 import { photoKinds } from '../domain/packing.ts';
@@ -919,6 +920,22 @@ export const jobs = pgTable(
     createdAt: time('created_at').notNull().defaultNow(),
   },
   (t) => [index('jobs_run_at').on(t.runAt)],
+);
+
+/** Who changed what in the store. Orders, returns and refunds keep their own story. */
+export const auditLog = pgTable(
+  'audit_log',
+  {
+    id: id(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    kind: text('kind', { enum: logKinds }).notNull(),
+    action: text('action', { enum: ['added', 'changed', 'removed'] }).notNull(),
+    /** What it was called then. */
+    name: text('name').notNull(),
+    changes: jsonb('changes').$type<Change[]>().notNull(),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('audit_log_time').on(t.createdAt)],
 );
 
 export const rateLimits = pgTable('rate_limits', {

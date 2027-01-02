@@ -1,0 +1,29 @@
+---
+import { openAdmin } from '../../auth/admin-page.ts';
+import StaffDesk from '../../components/admin/StaffDesk.tsx';
+import { withDb } from '../../db/client.ts';
+import { listStaff } from '../../db/queries/staff.ts';
+import { t } from '../../i18n/index.ts';
+import Admin from '../../layouts/Admin.astro';
+import { settings } from '../../server.ts';
+
+const viewer = await openAdmin(Astro, 'owner');
+if (viewer instanceof Response) return viewer;
+const first = await withDb(settings.DB, listStaff);
+---
+
+<Admin title={t('admin.staff')} role={viewer.role}>
+  <p class="soft lead">{t('staff.lead')}</p>
+  <StaffDesk client:only="react" first={first} me={viewer.id}>
+    <p slot="fallback" class="soft">
+      {t('order.loading')}
+    </p>
+  </StaffDesk>
+</Admin>
+
+<style>
+  .lead {
+    max-width: 62ch;
+    margin-bottom: 32px;
+  }
+</style>

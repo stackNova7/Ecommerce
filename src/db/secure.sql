@@ -32,4 +32,7 @@ begin
 
   -- What was said in a complaint stays as it was said.
   revoke update on public.complaint_messages from zuno_app;
+
+  -- Nobody can tidy up the list of who changed what.
+  revoke update, delete on public.audit_log from zuno_app;
 end $$;

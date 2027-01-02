@@ -118,7 +118,9 @@ test('something broken is sent back, checked and paid back', async ({ page, brow
   await expect(row).toContainText('Return');
   await checkLayout(desk);
   await row.getByRole('button', { name: /^Send ₹[\d,]+ now$/ }).click();
-  await expect(desk.getByText('Before money leaves the store, please sign in again.')).toBeVisible();
+  await expect(
+    desk.getByText('Before money leaves the store or a role changes, please sign in again.'),
+  ).toBeVisible();
   await signIn(desk, owner);
   await expect(desk).toHaveURL(/\/admin\/refunds$/);
   await row.getByRole('button', { name: /^Send ₹[\d,]+ now$/ }).click();

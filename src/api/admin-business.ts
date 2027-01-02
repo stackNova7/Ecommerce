@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { withDb } from '../db/client.ts';
+import { aboutBusiness } from '../db/queries/about.ts';
+import { loggedOnly } from '../db/queries/audit.ts';
 import { readSeller, saveSeller } from '../db/queries/seller.ts';
 import { fieldProblems } from '../domain/fields.ts';
 import { SellerInput } from '../domain/invoice.ts';
@@ -16,6 +18,8 @@ adminBusiness.get('/business', owner, async (c) => c.json({ business: await with
 adminBusiness.put('/business', owner, async (c) => {
   const input = SellerInput.safeParse(await body(c));
   if (!input.success) return problem(c, 400, 'fields', {}, fieldProblems(input.error));
-  await withDb(c.env.DB, (db) => saveSeller(db, input.data));
+  await withDb(c.env.DB, (db) =>
+    loggedOnly(db, c.var.viewer.id, 'business', aboutBusiness, (tx) => saveSeller(tx, input.data)),
+  );
   return c.json({ saved: true });
 });

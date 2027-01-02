@@ -16,6 +16,12 @@ const pages: [path: string, text: TextKey][] = [
         ['/admin/reviews', 'admin.reviews'],
       ] as [string, TextKey][])
     : []),
+  ...(role === 'owner'
+    ? ([
+        ['/admin/customers', 'admin.customers'],
+        ['/admin/reports', 'admin.reports'],
+      ] as [string, TextKey][])
+    : []),
   ['/admin', 'admin.products'],
   ...(role === 'owner'
     ? ([
@@ -24,6 +30,8 @@ const pages: [path: string, text: TextKey][] = [
         ['/admin/delivery', 'admin.delivery'],
         ['/admin/coupons', 'admin.coupons'],
         ['/admin/business', 'admin.business'],
+        ['/admin/staff', 'admin.staff'],
+        ['/admin/log', 'admin.log'],
       ] as [string, TextKey][])
     : []),
 ];

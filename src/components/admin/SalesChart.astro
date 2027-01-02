@@ -1,0 +1,229 @@
+---
+import type { Report } from '../../db/queries/reports.ts';
+import { dayStarts } from '../../domain/coupon-input.ts';
+import { formatRupees } from '../../domain/money.ts';
+import { shortDate } from '../../domain/price-history.ts';
+import { roundTop } from '../../domain/report.ts';
+import { t } from '../../i18n/index.ts';
+
+/** One bar for each day or month. Every number is also in the table below it. */
+type Props = { columns: Report['columns']; by: 'day' | 'month' };
+const { columns, by } = Astro.props;
+
+const months = new Intl.DateTimeFormat('en-IN', {
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'Asia/Kolkata',
+});
+const nameOf = (name: string) =>
+  by === 'day' ? shortDate(dayStarts(name).getTime()) : months.format(dayStarts(`${name}-01`));
+const ordersText = (count: number) =>
+  count === 1 ? t('customers.orderOne') : t('customers.orders', { count });
+const top = roundTop(Math.max(...columns.map((column) => column.paise)));
+const bars = columns.map(({ name, orders, paise }) => ({
+  name: nameOf(name),
+  paise,
+  orders,
+  height: top ? (paise / top) * 100 : 0,
+}));
+const tips = bars.map(({ name, paise, orders }) =>
+  t('reports.tip', { name, amount: formatRupees(paise), orders: ordersText(orders) }),
+);
+const title = t(by === 'day' ? 'reports.chart' : 'reports.chartMonths');
+---
+
+<div class="sales">
+  <div
+    class="chart numbers"
+    tabindex="0"
+    role="group"
+    aria-label={`${title}. ${t('reports.chartHelp')}`}
+    data-tips={JSON.stringify(tips)}
+  >
+    <div class="plot">
+      {[top, top / 2].map((paise, index) => (
+        <span class="mark" style={`top: ${index * 50}%`}>
+          <span>{formatRupees(Math.round(paise))}</span>
+        </span>
+      ))}
+      <div class="bars" aria-hidden="true">
+        {bars.map((bar) => (
+          <span>
+            <i style={`height: ${bar.height.toFixed(2)}%`} />
+          </span>
+        ))}
+      </div>
+      <output class="tip" hidden></output>
+    </div>
+    <p class="dates soft small">
+      <span>{bars[0]!.name}</span>
+      {bars.length > 1 && <span>{bars.at(-1)!.name}</span>}
+    </p>
+  </div>
+  <details>
+    <summary>{t('reports.table')}</summary>
+    <table class="numbers">
+      <caption class="only-readers">{title}</caption>
+      <thead>
+        <tr>
+          <th scope="col">{t('reports.when')}</th>
+          <th scope="col">{t('reports.orders')}</th>
+          <th scope="col">{t('reports.sold')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {bars
+          .filter((bar) => bar.orders)
+          .reverse()
+          .map((bar) => (
+            <tr>
+              <td>{bar.name}</td>
+              <td>{bar.orders}</td>
+              <td>{formatRupees(bar.paise)}</td>
+            </tr>
+          ))}
+      </tbody>
+    </table>
+  </details>
+</div>
+
+<script>
+  for (const chart of document.querySelectorAll<HTMLElement>('.sales .chart')) {
+    const tips = JSON.parse(chart.dataset['tips']!) as string[];
+    const plot = chart.querySelector<HTMLElement>('.plot')!;
+    const tip = chart.querySelector<HTMLElement>('.tip')!;
+    const bars = [...chart.querySelectorAll<HTMLElement>('.bars > span')];
+    let shown = tips.length - 1;
+
+    const show = (index: number) => {
+      bars[shown]!.classList.remove('on');
+      shown = Math.min(tips.length - 1, Math.max(0, index));
+      const bar = bars[shown]!;
+      bar.classList.add('on');
+      tip.textContent = tips[shown]!;
+      tip.hidden = false;
+      const half = tip.offsetWidth / 2;
+      const middle = bar.offsetLeft + bar.offsetWidth / 2;
+      tip.style.left = `${Math.min(plot.clientWidth - half, Math.max(half, middle))}px`;
+    };
+    const hide = () => {
+      bars[shown]!.classList.remove('on');
+      tip.hidden = true;
+    };
+    plot.addEventListener('pointermove', (event) => {
+      const box = plot.getBoundingClientRect();
+      show(Math.floor(((event.clientX - box.left) / box.width) * tips.length));
+    });
+    plot.addEventListener('pointerleave', hide);
+    chart.addEventListener('focus', () => chart.matches(':focus-visible') && show(shown));
+    chart.addEventListener('blur', hide);
+    chart.addEventListener('keydown', (event) => {
+      const move = { ArrowLeft: -1, ArrowRight: 1, Home: -tips.length, End: tips.length }[event.key];
+      if (!move) return;
+      event.preventDefault();
+      show(shown + move);
+    });
+  }
+</script>
+
+<style>
+  .chart {
+    padding: 14px 0 0 84px;
+  }
+  .plot {
+    position: relative;
+    height: clamp(190px, 20vw, 270px);
+    margin-top: 26px;
+    border-bottom: 1px solid var(--field-line);
+    touch-action: pan-y;
+  }
+  .mark {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px solid var(--line);
+  }
+  .mark span {
+    position: absolute;
+    right: calc(100% + 12px);
+    top: -12px;
+    font-size: 15px;
+    color: var(--ink-soft);
+  }
+  .bars {
+    position: absolute;
+    inset: 0;
+    display: flex;
+  }
+  .bars > span {
+    display: flex;
+    flex: 1 1 0;
+    align-items: end;
+    justify-content: center;
+    min-width: 0;
+    /* The space between two bars. */
+    padding-inline: min(1px, 15%);
+  }
+  i {
+    display: block;
+    width: 100%;
+    max-width: 28px;
+    border-radius: 4px 4px 0 0;
+    background: var(--ink);
+  }
+  .bars:has(.on) > span:not(.on) i {
+    opacity: 0.5;
+  }
+  .tip {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    transform: translateX(-50%);
+    padding: 5px 12px 3px;
+    border-radius: 6px;
+    background: var(--ink);
+    color: var(--ground);
+    font-size: 15px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .dates {
+    display: flex;
+    justify-content: space-between;
+    padding-top: 8px;
+  }
+  details {
+    margin-top: 12px;
+  }
+  summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    cursor: pointer;
+    list-style: none;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 5px;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  table {
+    width: 100%;
+    max-width: 520px;
+    border-collapse: collapse;
+  }
+  th {
+    font-size: 15px;
+    font-weight: 400;
+    color: var(--ink-soft);
+  }
+  th,
+  td {
+    padding: 8px 0;
+    text-align: right;
+  }
+  th:first-child,
+  td:first-child {
+    text-align: left;
+  }
+</style>

@@ -8,7 +8,9 @@ import { adminComplaints } from './admin-complaints.ts';
 import { adminCoupons } from './admin-coupons.ts';
 import { adminDelivery } from './admin-delivery.ts';
 import { adminOrders } from './admin-orders.ts';
+import { adminReports } from './admin-reports.ts';
 import { adminReturns } from './admin-returns.ts';
+import { adminStaff } from './admin-staff.ts';
 import { admin, laptopPhotos } from './admin.ts';
 import { cart } from './cart.ts';
 import { checkout } from './checkout.ts';
@@ -69,6 +71,8 @@ api.route('/admin', adminOrders);
 api.route('/admin', adminReturns);
 api.route('/admin', adminComplaints);
 api.route('/admin', adminReviews);
+api.route('/admin', adminStaff);
+api.route('/admin', adminReports);
 api.route('/photos', laptopPhotos);
 
 api.all('*', (c) => problem(c, 404, 'notFoundTitle'));

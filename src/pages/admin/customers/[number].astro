@@ -1,0 +1,114 @@
+---
+import '../../../components/admin/orders.css';
+import { openAdmin } from '../../../auth/admin-page.ts';
+import { withDb } from '../../../db/client.ts';
+import { readCustomer } from '../../../db/queries/customers.ts';
+import { fullDate } from '../../../domain/dates.ts';
+import { formatRupees } from '../../../domain/money.ts';
+import { shortDate } from '../../../domain/price-history.ts';
+import { t } from '../../../i18n/index.ts';
+import Admin from '../../../layouts/Admin.astro';
+import { settings } from '../../../server.ts';
+
+const viewer = await openAdmin(Astro, 'owner');
+if (viewer instanceof Response) return viewer;
+const found = await withDb(settings.DB, (db) => readCustomer(db, Astro.params.number!));
+if (!found) return Astro.rewrite('/404');
+const { customer, orders, complaints, reviews } = found;
+---
+
+<Admin title={customer.name} role={viewer.role}>
+  <div class="queue customer">
+    <section aria-label={t('customer.contact')}>
+      <p>{customer.email}</p>
+      <p class="numbers">{customer.phone}</p>
+      <p class="soft">
+        {t('customer.since', { date: fullDate(customer.firstAt) })}.{' '}
+        {t(customer.hasAccount ? 'customer.account' : 'customer.guest')}.
+      </p>
+      <p class="numbers">
+        {customer.orders === 1 ? t('customers.orderOne') : t('customers.orders', { count: customer.orders })},{' '}
+        {t('customers.spent', { amount: formatRupees(customer.spentPaise) })}
+      </p>
+    </section>
+    <section aria-labelledby="orders-title">
+      <h2 id="orders-title">{t('customer.orders')}</h2>
+      <ul>
+        {orders.map((order) => (
+          <li>
+            <a href={`/admin/orders/${order.number}`}>{order.number}</a>
+            <p class="soft">{shortDate(order.at)}</p>
+            <div class="numbers">
+              <p>{formatRupees(order.totalPaise)}</p>
+              {order.backPaise > 0 && (
+                <p class="soft small">{t('customer.back', { amount: formatRupees(order.backPaise) })}</p>
+              )}
+            </div>
+            <p>{t(`orders.status.${order.status}`)}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+    {complaints.length > 0 && (
+      <section aria-labelledby="complaints-title">
+        <h2 id="complaints-title">{t('customer.complaints')}</h2>
+        <ul>
+          {complaints.map((one) => (
+            <li>
+              <a href={`/admin/complaints/${one.number}`}>{one.number}</a>
+              <p class="soft">{shortDate(one.at)}</p>
+              <p>{t(`complaint.topic.${one.topic}`)}</p>
+              <p>{t(`customer.complaint.${one.status}`)}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+    {reviews.length > 0 && (
+      <section aria-labelledby="reviews-title">
+        <h2 id="reviews-title">{t('customer.reviews')}</h2>
+        <ul>
+          {reviews.map((one) => (
+            <li class="review">
+              <a href={`/p/${one.slug}`}>{one.product}</a>
+              <p class="soft">{shortDate(one.at)}</p>
+              <div>
+                <p>{t('reviews.stars', { count: one.rating })}</p>
+                {one.text && <p class="soft words">{one.text}</p>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+    <p>
+      <a class="back" href="/admin/customers">
+        {t('customer.toList')}
+      </a>
+    </p>
+  </div>
+</Admin>
+
+<style>
+  .customer {
+    display: grid;
+    gap: 44px;
+  }
+  .customer section:first-child {
+    display: grid;
+    gap: 4px;
+    overflow-wrap: anywhere;
+  }
+  h2 {
+    margin-bottom: 14px;
+    font-size: 25px;
+  }
+  .words {
+    white-space: pre-line;
+  }
+  .back {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+</style>

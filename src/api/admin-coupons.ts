@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { withDb } from '../db/client.ts';
+import { aboutCoupon } from '../db/queries/about.ts';
+import { logged } from '../db/queries/audit.ts';
 import { addCoupon, changeCoupon, listCoupons } from '../db/queries/coupons.ts';
 import { CouponCode, CouponInput } from '../domain/coupon-input.ts';
 import { fieldProblems } from '../domain/fields.ts';
@@ -27,7 +29,17 @@ adminCoupons.post('/coupons', owner, async (c) => {
     };
     return problem(c, 400, 'fields', {}, fields);
   }
-  const id = await withDb(c.env.DB, (db) => addCoupon(db, code.data.code, input.data));
+  const id = await withDb(c.env.DB, (db) =>
+    logged(
+      db,
+      c.var.viewer.id,
+      'coupon',
+      aboutCoupon,
+      null,
+      (tx) => addCoupon(tx, code.data.code, input.data),
+      (added) => added,
+    ),
+  );
   return id ? c.json({ id }) : problem(c, 409, 'fields', {}, { code: t('input.codeTaken') });
 });
 
@@ -35,6 +47,18 @@ adminCoupons.put('/coupons/:id', owner, async (c) => {
   const wanted = idOf(c);
   const input = CouponInput.safeParse(await body(c));
   if (!input.success) return problem(c, 400, 'fields', {}, fieldProblems(input.error));
-  const changed = wanted && (await withDb(c.env.DB, (db) => changeCoupon(db, wanted, input.data)));
+  const changed =
+    wanted &&
+    (await withDb(c.env.DB, (db) =>
+      logged(
+        db,
+        c.var.viewer.id,
+        'coupon',
+        aboutCoupon,
+        wanted,
+        (tx) => changeCoupon(tx, wanted, input.data),
+        (done) => (done ? wanted : null),
+      ),
+    ));
   return changed ? c.json({ id: wanted }) : problem(c, 404, 'notFound');
 });

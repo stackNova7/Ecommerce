@@ -1,5 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { withDb, type Db } from '../db/client.ts';
+import { aboutReview } from '../db/queries/about.ts';
+import { logged } from '../db/queries/audit.ts';
 import { useLimit } from '../db/queries/limits.ts';
 import type { Order } from '../db/queries/orders.ts';
 import {
@@ -59,7 +61,15 @@ const change = (c: C, work: (db: Db, id: string) => Promise<unknown>): Promise<R
   withDb(c.env.DB, async (db) => {
     const wanted = idOf(c);
     if (!wanted || !(await readStaffReview(db, wanted))) return problem(c, 404, 'notFound');
-    await work(db, wanted);
+    await logged(
+      db,
+      c.var.viewer.id,
+      'review',
+      aboutReview,
+      wanted,
+      (tx) => work(tx, wanted),
+      () => wanted,
+    );
     return c.json({ review: await readStaffReview(db, wanted) });
   });
 

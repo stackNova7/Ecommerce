@@ -170,7 +170,7 @@ Money is a whole number of paise. Times are stored in UTC and shown in Indian ti
 | complaints, complaint_messages | number, customer, order, topic, answer by, solve by, when both happened; every message of both sides |
 | jobs | type, content, run at, attempts, last error, unique key |
 | dev_razorpay | Laptop only: what the stand-in for Razorpay remembers |
-| audit_log | who, what, before, after |
+| audit_log | who, when, what kind of thing, its name, and each detail before and after. The store itself cannot change or delete it |
 | settings | name, value |
 
 Shared cart, 60-day review and warranty tables are added in stage 7.
@@ -295,6 +295,14 @@ Photos from customers are private, like packing photos.
 4. Staff can answer for everyone to read. Only the owner can hide a review, and only for an insult, personal details, something off topic or an advert. Bad ratings are not a reason. The buyer gets an email with the reason and can change the text, and the owner then looks at it again.
 5. The product page says how often a product comes back and mostly why, such as "4 in 100 came back, mostly because it was smaller than expected." It counts pieces that can no longer be sent back, and says nothing before 30 of them are sold. A reason is named only when it is behind more than half of at least three returns.
 
+### Running the store
+
+1. **Reports** show 7, 30 or 90 days or the financial year: what was sold, paid back and left, a chart, best sellers, why things come back, payments that failed, and what is running out. An order counts on the day it was confirmed. Cancelled orders and parcels that nobody accepted are left out, so sold less paid back is what the store keeps.
+2. Work that the store tried 8 times, such as an email, is listed there with a button to try again.
+3. **Customers** are everyone who bought something. A guest and an account with the same email are one customer. Only the owner can open the list, and the address of a customer's page has an order number in it and never an email.
+4. **Staff** are added by email and sign in with a code. A new role works from the next press of a button. Nobody can change their own role, so there is always an owner. A change needs a sign-in within the last hour.
+5. **The change log** has who changed a product, department, coupon, delivery area, rule, business detail, role or review, with each detail before and after. Orders, returns and refunds keep their own story on their pages.
+
 ### When things go wrong
 
 | Problem | What the store does |
@@ -335,7 +343,7 @@ Photos from customers are private, like packing photos.
 
 ## 7. Timed jobs
 
-Work that must not be lost, such as an email or a refund, is saved in the jobs table together with the order change that caused it. A failed job retries with longer gaps. After 8 failures the owner gets an email. From stage 4 it also appears in admin.
+Work that must not be lost, such as an email or a refund, is saved in the jobs table together with the order change that caused it. A failed job retries with longer gaps. After 8 failures it is listed under Reports in admin, and for a refund or a notification from Razorpay the owner gets an email too.
 
 | When | Job |
 |---|---|
@@ -418,7 +426,7 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 - [x] Undelivered cash orders back into stock
 - [x] Complaints with deadlines
 - [x] Reviews from verified buyers, and return facts on the product page once there are enough orders
-- [ ] Customers, staff roles, reports and the change log
+- [x] Customers, staff roles, reports and the change log
 
 **Done when:** one online order and one cash order each go from purchase to refund through the screens only, and stock and money add up at the end.
 
