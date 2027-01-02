@@ -33,16 +33,20 @@ type OrderKey = Pick<Order, 'id' | 'number' | 'status' | 'userId' | 'tokenHash' 
 
 /* Moving an order from one status to the next */
 
-const record = (tx: Db, orderId: string, status: OrderStatus, reason: OrderReason) =>
-  tx.insert(orderEvents).values({ orderId, status, reason });
+const record = (tx: Db, orderId: string, status: OrderStatus, reason: OrderReason, userId?: string) =>
+  tx.insert(orderEvents).values({ orderId, status, reason, userId });
 
-/** The order must be locked. Every move goes through here, so each one is allowed and written down. */
-async function move(
+/**
+ * The order must be locked. Every move goes through here, so each one is allowed and written down.
+ * `userId` is the staff member who did it.
+ */
+export async function move(
   tx: Db,
   order: OrderKey,
   to: OrderStatus,
   reason: OrderReason,
   also: Partial<typeof orders.$inferInsert> = {},
+  userId?: string,
 ) {
   if (!canMove(order.status, to)) throw new Error(`An order cannot go from ${order.status} to ${to}`);
   // It has what it was waiting for, so the timed job leaves it alone from now on.
@@ -51,7 +55,7 @@ async function move(
     .update(orders)
     .set({ ...settled, ...also, status: to })
     .where(eq(orders.id, order.id));
-  await record(tx, order.id, to, reason);
+  await record(tx, order.id, to, reason, userId);
 }
 
 /** The name of the work, so that the email can go out at once. */
@@ -80,7 +84,7 @@ async function close(tx: Db, order: OrderKey, reason: OrderReason) {
   await tx.delete(couponUses).where(eq(couponUses.orderId, order.id));
 }
 
-const lockOrder = async (tx: Db, id: string): Promise<Order | undefined> =>
+export const lockOrder = async (tx: Db, id: string): Promise<Order | undefined> =>
   (await tx.select().from(orders).where(eq(orders.id, id)).for('update'))[0];
 
 /** Closes an order whose time is up, unless it was paid or confirmed at the last moment. */
@@ -94,7 +98,7 @@ export async function closeOrder(db: Db, id: string, reason: OrderReason): Promi
 }
 
 /** Always in the same order, so two shoppers who want the same things never wait for each other. */
-const lockStock = (tx: Db, variantIds: SQL) =>
+export const lockStock = (tx: Db, variantIds: SQL) =>
   tx.execute(sql`select from stock where variant_id in (${variantIds}) order by variant_id for update`);
 
 const reserve = (tx: Db, orderId: string) =>
@@ -383,7 +387,8 @@ export async function settlePayment(db: Db, payment: Payment): Promise<Settled> 
       return 'confirmed';
     }
 
-    let reason: RefundReason = isRight || !isCash ? 'paid_twice' : 'wrong_amount';
+    // A cash order that gets here has been packed, and its label asks for the money.
+    let reason: RefundReason = !isCash ? 'paid_twice' : isRight ? 'already_packed' : 'wrong_amount';
     if (order!.status === 'expired' || order!.status === 'cancelled') {
       const again = await hasOrderedAgain(tx, order!);
       if (isRight && !again && (await reserveAgain(tx, order!.id))) {

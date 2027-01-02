@@ -15,7 +15,9 @@ import { activeFilters, readShopQuery, searchWords, type Detail } from '../../sr
 import { stockState } from '../../src/domain/stock.ts';
 import { stockText } from '../../src/domain/stock-text.ts';
 import { t } from '../../src/i18n/index.ts';
-import { signFields } from '../../src/services/photos.ts';
+import { planUpload, privatePhotoUrl, signFields } from '../../src/services/photos.ts';
+import type { Settings } from '../../src/settings.ts';
+import { packingPhoto } from '../../src/domain/packing.ts';
 
 describe('money', () => {
   it.each([
@@ -333,6 +335,34 @@ describe('photos', () => {
     const text = 'public_id=a&timestamp=1315060510abcd';
     const expected = createHash('sha256').update(text).digest('hex');
     expect(await signFields({ timestamp: '1315060510', public_id: 'a' }, 'abcd')).toBe(expected);
+  });
+  it('of a packed order go to Cloudinary as private ones, and open for ten minutes', async () => {
+    const settings = {
+      APP_ENV: 'test',
+      CLOUDINARY_CLOUD: 'shop',
+      CLOUDINARY_KEY: 'key',
+      CLOUDINARY_SECRET: 'abcd',
+    } as unknown as Settings;
+    const plan = await planUpload(settings, { isPrivate: true, now: 1_000_000 });
+    const { signature, api_key: _, ...signed } = plan!.fields!;
+    expect(signed).toMatchObject({ type: 'authenticated', timestamp: '1000' });
+    expect(signed['public_id']).toMatch(packingPhoto);
+    expect(signature).toBe(await signFields(signed, 'abcd'));
+    expect((await planUpload(settings))!.fields).not.toHaveProperty('type');
+
+    const url = new URL((await privatePhotoUrl(settings, 'zuno/packing/a', 1_000_000))!);
+    expect(url.origin + url.pathname).toBe('https://api.cloudinary.com/v1_1/shop/image/download');
+    const { signature: given, api_key, ...fields } = Object.fromEntries(url.searchParams);
+    expect(fields).toEqual({
+      expires_at: '1600',
+      format: 'jpg',
+      public_id: 'zuno/packing/a',
+      timestamp: '1000',
+      type: 'authenticated',
+    });
+    expect(api_key).toBe('key');
+    expect(given).toBe(await signFields(fields, 'abcd'));
+    expect(url.href).not.toContain('abcd');
   });
   it('come from our own files or from Cloudinary in a few sizes', () => {
     expect(pictureUrl('/samples/lamp.webp', 800, undefined)).toBe('/samples/lamp.webp');

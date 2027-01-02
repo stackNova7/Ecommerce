@@ -4,7 +4,7 @@
 
 A general store for India: many product types, one seller at launch, prices in rupees, delivery by pincode. It uses free services only.
 
-**Status:** the foundation and the catalogue (stages 1 and 2 of 7) run on a laptop. So does stage 3, from the cart to the invoice, with a stand-in for Razorpay. Packing, sending, returns and refunds of orders (stage 4) do not exist yet. Nothing is online yet.
+**Status:** the foundation and the catalogue (stages 1 and 2 of 7) run on a laptop. So does stage 3, from the cart to the invoice, with a stand-in for Razorpay. Of stage 4, orders can be packed and sent. Returns and refunds of orders do not exist yet. Nothing is online yet.
 
 | File                                         | What it holds                                                  |
 | -------------------------------------------- | -------------------------------------------------------------- |
@@ -24,7 +24,7 @@ npm run setup   # starts the database, adds tables and sample products
 npm run dev     # opens the store at http://localhost:4321
 ```
 
-Emails are not sent on a laptop. Sign-in codes, order confirmations and the links that confirm cash orders appear at http://localhost:4321/dev/emails.
+Emails are not sent on a laptop. Sign-in codes, order news and the links that confirm cash orders appear at http://localhost:4321/dev/emails.
 
 Payments use a test window that belongs to the store, and no money moves. It can pay, let a payment fail or be closed. An order that is not paid within 15 minutes is closed and its pieces are free again.
 
@@ -36,7 +36,9 @@ To open the admin page, give your email a staff role, then sign in with it:
 npm run staff -- you@example.com owner
 ```
 
-Under Business, type the legal name and address that invoices show. The owner can also add products with photos, set up departments and upload a spreadsheet at http://localhost:4321/admin. On a laptop, photos are kept in the database.
+Orders is where staff pack and send: take a photo of the open and the closed box, print the label, type in the courier. `packer` and `support` are the other two roles. Packers see only what is to be packed or on its way, and support only reads.
+
+Under Business, type the legal name and address that invoices and labels show. The owner can also add products with photos, set up departments and upload a spreadsheet at http://localhost:4321/admin. On a laptop, photos are kept in the database.
 
 ## Commands
 

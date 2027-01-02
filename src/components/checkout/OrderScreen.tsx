@@ -11,6 +11,7 @@ import { t } from '../../i18n/index.ts';
 import type { OrderView } from '../../services/order-page.ts';
 import './checkout.css';
 import { OrderDetails } from './OrderDetails.tsx';
+import { Parcel } from './Parcel.tsx';
 
 type OrderAnswer = { order: OrderView };
 
@@ -169,6 +170,21 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
             t('order.confirmed'),
             `${cash ? t('order.confirmedCash', { ...days, amount: total }) : t('order.confirmedText', days)} ${t('order.emailed', { email: order.email })}`,
           ],
+          packed: [
+            t('order.packed'),
+            `${t('order.packedText')} ${cash ? t('order.confirmedCash', { ...days, amount: total }) : t('order.confirmedText', days)}`,
+          ],
+          shipped: [
+            t('order.shipped'),
+            t(cash ? 'order.shippedCash' : 'order.shippedText', {
+              courier: order.shipment?.courier ?? '',
+              amount: total,
+            }),
+          ],
+          delivered: [
+            t('order.delivered'),
+            t('order.deliveredText', { date: exactTime(order.shipment?.deliveredAt ?? order.placedAt) }),
+          ],
           expired: refund ? [refundTitle, refundText] : [t('order.expired'), t('order.expiredText')],
           cancelled: refund ? [refundTitle, refundText] : [t('order.cancelled'), t('order.cancelledText')],
           held: [t('order.held'), t('order.heldText', { email: order.email })],
@@ -244,11 +260,12 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
           {t('order.laptop')}
         </a>
       )}
-      {(status === 'confirmed' || isUnconfirmed) && refund && (
+      {status !== 'expired' && status !== 'cancelled' && refund && (
         <p>
           {refundTitle}. {refundText}
         </p>
       )}
+      <Parcel order={order} />
       <OrderDetails order={order} />
     </div>
   );

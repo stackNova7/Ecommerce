@@ -1,0 +1,25 @@
+---
+import OrderDesk from '../../../../components/admin/OrderDesk.tsx';
+import { openStaffOrder } from '../../../../auth/staff-order.ts';
+import { t } from '../../../../i18n/index.ts';
+import Admin from '../../../../layouts/Admin.astro';
+import { settings } from '../../../../server.ts';
+import { viewStaffOrder } from '../../../../services/order-desk.ts';
+
+const found = await openStaffOrder(Astro, (db, order, role) => viewStaffOrder(db, settings, order, role));
+if (found instanceof Response) return found;
+const { viewer, order, data } = found;
+---
+
+<Admin title={t('orders.title', { number: order.number })} role={viewer.role}>
+  <OrderDesk
+    client:only="react"
+    first={data}
+    canPack={viewer.role !== 'support'}
+    canFinish={viewer.role === 'owner'}
+  >
+    <p slot="fallback" class="soft">
+      {t('order.loading')}
+    </p>
+  </OrderDesk>
+</Admin>

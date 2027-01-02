@@ -18,14 +18,14 @@ import { couponText } from '../domain/coupon.ts';
 import { fieldProblems } from '../domain/fields.ts';
 import { mostUnconfirmed } from '../domain/order.ts';
 import { t } from '../i18n/index.ts';
-import { runJobs } from '../services/job-runner.ts';
-import { logError } from '../services/log.ts';
 import { findFor, openOrder, viewOrder, type Asker, type Found } from '../services/order-page.ts';
 import { checkOrder, paymentWindow, startPayment, switchToOnline } from '../services/payments.ts';
 import { isPerson } from '../services/person-check.ts';
+import { openPackingPhoto } from '../services/photos.ts';
 import { isPaidResult, razorpayFrom } from '../services/razorpay.ts';
 import { problem } from './errors.ts';
-import { body, Email, visitorAddress } from './input.ts';
+import { body, Email, idOf, visitorAddress } from './input.ts';
+import { sendNow } from './send-now.ts';
 import type { ApiEnv } from './types.ts';
 import { linkFrom, visitorFrom } from './visitor.ts';
 
@@ -110,14 +110,6 @@ checkout.post('/checkout', async (c) => {
   });
 });
 
-/** The shopper does not wait for the email. If sending fails, the timed job tries again. */
-function sendNow(c: Context<ApiEnv>, ...keys: string[]) {
-  const work = withDb(c.env.DB, async (db) => {
-    for (const key of keys) await runJobs(db, c.env, key);
-  });
-  c.executionCtx.waitUntil(work.catch((error) => logError('Email not sent yet', error)));
-}
-
 async function askerOf(c: Context<ApiEnv>, db: Db): Promise<Asker> {
   const { holder, viewer } = await visitorFrom(c, db);
   const visitor = viewer ? { userId: viewer.id, email: viewer.email } : (holder as Visitor | null);
@@ -167,6 +159,19 @@ checkout.post('/orders/:number/payment', async (c) => {
     // A cash order paid before it was confirmed gets the first email, and one paid later the second.
     sendNow(c, confirmationKey(order.id, false), confirmationKey(order.id, true));
     return;
+  });
+});
+
+/** A packing photo, for whoever may open the order. */
+checkout.get('/orders/:number/photos/:id', async (c) => {
+  const wanted = idOf(c);
+  if (!wanted) return problem(c, 404, 'notFound');
+  return withDb(c.env.DB, async (db) => {
+    const found = await findFor(db, c.env, await askerOf(c, db), c.req.param('number'));
+    const isPacked = found && ['packed', 'shipped', 'delivered'].includes(found.order.status);
+    return (
+      (isPacked && (await openPackingPhoto(db, c.env, found.order.id, wanted))) || problem(c, 404, 'notFound')
+    );
   });
 });
 

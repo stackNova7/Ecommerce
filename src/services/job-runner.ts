@@ -4,7 +4,7 @@ import { t } from '../i18n/index.ts';
 import type { Settings } from '../settings.ts';
 import { sendEmail } from './email.ts';
 import { logError } from './log.ts';
-import { sendCashEmail, sendConfirmation } from './order-emails.ts';
+import { sendCashEmail, sendConfirmation, sendSentEmail } from './order-emails.ts';
 import { processNotification, sendRefund } from './payments.ts';
 
 function work(db: Db, settings: Settings, job: TakenJob): Promise<unknown> {
@@ -19,6 +19,8 @@ function work(db: Db, settings: Settings, job: TakenJob): Promise<unknown> {
       return sendCashEmail(db, settings, job.content.orderId, job.content.isReminder);
     case 'confirmation_email':
       return sendConfirmation(db, settings, job.content.orderId, job.content.isPaidLater);
+    case 'sent_email':
+      return sendSentEmail(db, settings, job.content.orderId);
   }
 }
 

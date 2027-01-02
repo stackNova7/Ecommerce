@@ -24,10 +24,19 @@ afterEach(() => {
 
 describe('the steps of an order', () => {
   it('never lead from paid to unpaid', () => {
-    for (const to of orderStatuses) {
-      expect(canMove('confirmed', to)).toBe(false);
-      expect(canMove('held', to)).toBe(false);
+    const unpaid = ['awaiting_payment', 'awaiting_confirmation', 'expired'] as const;
+    for (const from of ['held', 'confirmed', 'packed', 'shipped', 'delivered'] as const) {
+      for (const to of unpaid) expect(canMove(from, to)).toBe(false);
     }
+  });
+  it('skip none of packing, sending and arriving, and never go back', () => {
+    const way = ['confirmed', 'packed', 'shipped', 'delivered'] as const;
+    for (const [index, from] of way.entries()) {
+      const next = orderStatuses.filter((to) => canMove(from, to));
+      expect(next).toEqual(way.slice(index + 1, index + 2));
+    }
+  });
+  it('let a late payment through', () => {
     expect(canMove('awaiting_payment', 'confirmed')).toBe(true);
     expect(canMove('expired', 'confirmed')).toBe(true);
     expect(canMove('expired', 'held')).toBe(false);

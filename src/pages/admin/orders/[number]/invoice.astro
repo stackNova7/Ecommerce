@@ -1,0 +1,13 @@
+---
+import { openStaffOrder } from '../../../../auth/staff-order.ts';
+import InvoicePage from '../../../../components/print/InvoicePage.astro';
+import { readInvoice } from '../../../../db/queries/invoices.ts';
+
+// To put into the parcel.
+const found = await openStaffOrder(Astro, (db, order) => readInvoice(db, order.id));
+if (found instanceof Response) return found;
+const back = `/admin/orders/${found.order.number}`;
+if (!found.data) return Astro.redirect(back);
+---
+
+<InvoicePage invoice={found.data} back={back} />

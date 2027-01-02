@@ -150,7 +150,7 @@ Money is a whole number of paise. Times are stored in UTC and shown in Indian ti
 | coupons, coupon_uses | code, type, value, minimum, cap, dates, limits; order, user |
 | orders | number, customer or browser token, email, status, payment method, item total, discount, delivery, cash fee, total, address copy, request key (unique), Razorpay order id (unique), pay by, confirm by, reminder, next check |
 | order_items | order, variant, name, options, price, discount share, tax rate and HSN copy, quantity. An unpaid or unsent order's pieces are the ones that count as reserved in stock |
-| order_events | order, new status, why, who, when |
+| order_events | order, new status, why, which staff member, when |
 
 ### Money, delivery and running the store
 
@@ -163,8 +163,8 @@ Money is a whole number of paise. Times are stored in UTC and shown in Indian ti
 | credit_notes | number, invoice, full copy. Added with refunds in stage 4 |
 | counters | last invoice number given out in each financial year. Order numbers need none: they are mixed up on purpose, so they do not show how many orders there are |
 | delivery_zones, delivery_prefixes | charge, days, cash allowed; pincode beginning → zone |
-| shipments | order, courier, tracking number, status, dates |
-| packing_photos | order, kind (open, sealed), Cloudinary id |
+| shipments | order (one parcel each), courier, tracking number, link to the courier's page, sent, delivered |
+| packing_photos | order, kind (open, sealed), Cloudinary id, who took it |
 | returns, return_items | order, reason, status, photos; item, quantity, condition |
 | reviews | product, order item, rating, text, status |
 | complaints | number, order, text, acknowledge by, resolve by |
@@ -248,6 +248,18 @@ Cash orders keep pieces for days, so one person can have three waiting, and one 
 
 The owner types the legal name and address in admin, under Business.
 
+### Packing and sending
+
+1. Admin → Orders lists the orders by what has to be done. "To pack" starts with the oldest and shows by when each should arrive.
+2. The packer takes a photo of the open box and one of the closed box, and prints the label and the invoice. Without both photos an order cannot be marked as packed. Only when photo storage is not set up are they not asked for.
+3. The label fits 10 × 15 cm and ordinary paper. It says what the courier collects: the amount in cash, or nothing.
+4. "Mark as sent" asks for the courier, and for a tracking number and link if there are any. In the same step the pieces leave the stock for good, the stock history notes the sale, and an email to the customer is put in the queue.
+5. The owner marks it as delivered. Free courier accounts do not tell the store by themselves.
+
+Packing photos are uploaded as private files. The store checks who is asking and then hands out a link that works for 10 minutes. The customer sees them once the order is packed.
+
+While somebody is paying a cash order online, it cannot be packed, because nobody knows yet what the label should say. Once it is packed, it stays a cash order. If an online payment still arrives, it is sent back.
+
 ### When things go wrong
 
 | Problem | What the store does |
@@ -267,6 +279,9 @@ The owner types the legal name and address in admin, under Business.
 | Nobody confirms a cash order | One reminder, then it is cancelled and its pieces and coupon are given back |
 | A cash order is paid online after it was confirmed | It becomes a paid order without the cash charge, so the courier asks for nothing |
 | A cash order is paid online after it was cancelled | As for any late payment: confirmed if the pieces are there, otherwise paid back |
+| A cash order is paid online after it was packed | The label already asks for cash, so the online payment is sent back |
+| Two staff members press the same button | The first press counts. The second is told that the order has changed |
+| A tracking number was typed wrongly | It can be corrected until the order is delivered |
 | Refund fails at Razorpay | It returns to the owner's queue with its due date unchanged |
 | Razorpay switches off notifications after 24 hours of failures | The 5-minute job still confirms orders, and the owner gets an email |
 
@@ -298,7 +313,7 @@ The free plan allows 5 timers per account. This uses 2, and the code decides wha
 | Login | send code, check code, Google, log out | Everyone, rate limited |
 | Checkout | quote, place order, payment result | Everyone, Turnstile |
 | Razorpay | notifications | Razorpay, by signature |
-| Orders | list, read, cancel, start return, confirm cash order, pay it online instead, send its email again, invoice | Owner of the order, or a guest with an emailed code or link |
+| Orders | list, read, packing photo, cancel, start return, confirm cash order, pay it online instead, send its email again, invoice | Owner of the order, or a guest with an emailed code or link |
 | Account | addresses, wishlist, export data, delete account | User |
 | Complaints | create, read | Customer |
 | Admin | products, stock, orders, packing photos, shipments, returns, refunds, coupons, delivery zones, business, customers, reports, staff, settings, log | Staff, by role |
@@ -308,8 +323,8 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 | Role | Can do |
 |---|---|
 | Owner | Everything |
-| Packer | See orders to pack, add photos, mark packed and shipped. No refunds, prices or customer lists |
-| Support | Read orders, handle returns and complaints. Cannot send refunds or change prices |
+| Packer | See orders that are to be packed or on their way, find one by its number, add photos, mark packed and shipped. No emails, refunds, price changes or customer lists |
+| Support | Find and read orders, handle returns and complaints. Cannot pack, send refunds or change prices |
 
 ## 9. Stages in detail
 
@@ -352,7 +367,7 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 
 ### Stage 4: Orders
 
-- [ ] Admin order queue: pack, photograph, print label, dispatch
+- [x] Admin order queue: pack, photograph, print label, dispatch
 - [ ] Customer order page with tracking and packing photos, for guests too
 - [ ] Cancel, return, inspection, refund with due date
 - [ ] Manual UPI refunds for cash orders
@@ -362,6 +377,8 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 - [ ] Customers, staff roles, reports and the change log
 
 **Done when:** one online order and one cash order each go from purchase to refund through the screens only, and stock and money add up at the end.
+
+**Still to try with the real service:** private photos at Cloudinary, once the owner's account exists. The signature is tested against Cloudinary's published rules, but it is not confirmed that the free plan allows private photos.
 
 ### Stage 5: Final design
 
@@ -394,7 +411,7 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 |---|---|
 | Rules | Totals, coupon splits, refunds, delivery zones, due dates, allowed status moves. Includes random carts that check the parts always equal the total |
 | Database | 20 buyers competing for the last piece, double-pressed buttons, repeated notifications, staff permissions |
-| Browser | Buy online, buy with cash, print an invoice, cancel, return, add a product. Phone and laptop sizes |
+| Browser | Buy online, buy with cash, print an invoice, pack and send, cancel, return, add a product. Phone and laptop sizes |
 | Limits | Processor time per page, page weight, database queries per page |
 
 Rule and database tests run on every push. Browser tests run at the end of each stage and before each release. Tests use fake payment, email and photo services, so they never use up the free limits.

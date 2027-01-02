@@ -1,0 +1,193 @@
+.queue form {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) auto;
+  gap: 12px;
+  align-items: end;
+  justify-content: start;
+}
+.queue nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 26px;
+  margin-block: 24px 12px;
+}
+.queue nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+.queue nav a:hover,
+.queue nav a[aria-current] {
+  color: var(--ink);
+}
+.queue nav a[aria-current] {
+  text-decoration: underline;
+  text-underline-offset: 8px;
+  text-decoration-thickness: 1px;
+}
+.queue ul[aria-busy='true'] {
+  opacity: 0.6;
+}
+.queue li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
+  gap: 8px 28px;
+  padding-block: 18px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.queue li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.queue li a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -10px;
+  font-weight: 560;
+  text-underline-offset: 5px;
+  text-decoration-thickness: 1px;
+}
+.queue > .button {
+  margin-top: 24px;
+}
+@media (max-width: 820px) {
+  .queue li {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.desk {
+  display: grid;
+  gap: 24px;
+}
+.desk .news h2 {
+  font-size: clamp(26px, 2.6vw, 36px);
+  line-height: 1.12;
+}
+.desk .news h2:focus {
+  outline: none;
+}
+.desk .news p {
+  margin-top: 8px;
+  color: var(--ink-soft);
+}
+.desk h3 {
+  font-size: 21px;
+  font-weight: 520;
+}
+.desk .columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
+  gap: 48px clamp(32px, 6vw, 110px);
+  align-items: start;
+}
+.desk .steps,
+.desk aside {
+  display: grid;
+  gap: 44px;
+}
+.desk .steps > .button {
+  justify-self: start;
+}
+.desk section,
+.desk .shipment {
+  display: grid;
+  gap: 16px;
+}
+.desk section > .button {
+  justify-self: start;
+}
+.desk .items li {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  gap: 18px;
+  align-items: center;
+  padding-block: 14px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.desk .items li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.desk .items img,
+.desk .no-picture {
+  width: 72px;
+  height: 90px;
+  object-fit: cover;
+  background: var(--raised);
+}
+/* The number of pieces is what goes wrong most, so it is the largest thing in the row. */
+.desk .items strong {
+  font-size: 24px;
+  font-weight: 520;
+}
+.desk .photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.desk .photos > div {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  justify-items: start;
+}
+.desk figure img {
+  width: 100%;
+  max-width: 320px;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--raised);
+}
+.desk .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 28px;
+}
+.desk .row a,
+.desk section > a {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: 44px;
+  text-underline-offset: 5px;
+  text-decoration-thickness: 1px;
+}
+.desk .shipment {
+  max-width: 460px;
+}
+.desk summary {
+  min-height: 44px;
+  cursor: pointer;
+}
+.desk .facts {
+  display: grid;
+  gap: 12px;
+}
+.desk address {
+  font-style: normal;
+  overflow-wrap: anywhere;
+}
+.desk address strong {
+  font-weight: 560;
+}
+.desk .story {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 960px) {
+  .desk .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 420px) {
+  .desk .photos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

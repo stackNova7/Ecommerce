@@ -17,6 +17,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { InvoiceContent } from '../domain/invoice.ts';
 import { orderReasons, orderStatuses, payMethods, refundReasons } from '../domain/order.ts';
+import { photoKinds } from '../domain/packing.ts';
 
 // Money is always a whole number of paise.
 
@@ -511,6 +512,7 @@ export const orders = pgTable(
     index('orders_user').on(t.userId),
     index('orders_token').on(t.tokenHash),
     index('orders_email').on(t.email),
+    index('orders_status').on(t.status, t.createdAt),
     index('orders_due')
       .on(t.checkAt)
       .where(sql`${t.checkAt} is not null`),
@@ -571,6 +573,41 @@ export const orderEvents = pgTable(
     createdAt: time('created_at').notNull().defaultNow(),
   },
   (t) => [index('order_events_order').on(t.orderId, t.createdAt)],
+);
+
+/** One parcel for each order. */
+export const shipments = pgTable(
+  'shipments',
+  {
+    orderId: uuid('order_id')
+      .primaryKey()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    courier: text('courier').notNull(),
+    /** Empty when the store delivers it itself. */
+    trackingNumber: text('tracking_number'),
+    /** The courier's page about this parcel. */
+    trackingUrl: text('tracking_url'),
+    sentAt: time('sent_at').notNull().defaultNow(),
+    deliveredAt: time('delivered_at'),
+  },
+  (t) => [index('shipments_sent').on(t.sentAt)],
+);
+
+/** Taken on the packing table. Only staff and the customer of the order can see them. */
+export const packingPhotos = pgTable(
+  'packing_photos',
+  {
+    id: id(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: photoKinds }).notNull(),
+    /** Its name where photos are kept. */
+    source: text('source').notNull().unique(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('packing_photos_order').on(t.orderId)],
 );
 
 /** One row for each try to pay that Razorpay told us about. */
@@ -705,6 +742,8 @@ export const devPhotos = pgTable('dev_photos', {
   id: id(),
   type: text('type').notNull(),
   content: bytes('content').notNull(),
+  /** A packing photo, which its address alone does not open. */
+  isPrivate: boolean('is_private').notNull().default(false),
   createdAt: time('created_at').notNull().defaultNow(),
 });
 

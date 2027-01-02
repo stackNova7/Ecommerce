@@ -1,0 +1,17 @@
+---
+import OrderQueue from '../../../components/admin/OrderQueue.tsx';
+import { openAdmin } from '../../../auth/admin-page.ts';
+import { t } from '../../../i18n/index.ts';
+import Admin from '../../../layouts/Admin.astro';
+
+const viewer = await openAdmin(Astro, 'owner', 'packer', 'support');
+if (viewer instanceof Response) return viewer;
+---
+
+<Admin title={t('admin.orders')} role={viewer.role}>
+  <OrderQueue client:only="react" byPerson={viewer.role !== 'packer'}>
+    <p slot="fallback" class="soft">
+      {t('orders.loading')}
+    </p>
+  </OrderQueue>
+</Admin>

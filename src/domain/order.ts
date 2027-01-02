@@ -3,6 +3,9 @@ export const orderStatuses = [
   /** To be paid in cash, and nobody has pressed the link in the email yet. */
   'awaiting_confirmation',
   'confirmed',
+  'packed',
+  'shipped',
+  'delivered',
   'expired',
   'cancelled',
   'held',
@@ -28,10 +31,20 @@ export const orderReasons = [
   /** Nobody pressed the link in time. */
   'not_confirmed',
   'wrong_amount',
+  'packed',
+  'shipped',
+  'delivered',
 ] as const;
 export type OrderReason = (typeof orderReasons)[number];
 
-export const refundReasons = ['sold_out', 'ordered_again', 'paid_twice', 'wrong_amount'] as const;
+export const refundReasons = [
+  'sold_out',
+  'ordered_again',
+  'paid_twice',
+  'wrong_amount',
+  /** A cash order was paid online too late: its parcel already asked for cash. */
+  'already_packed',
+] as const;
 export type RefundReason = (typeof refundReasons)[number];
 
 /** The only moves there are. A paid order never goes back to unpaid. */
@@ -41,7 +54,10 @@ const moves: Record<OrderStatus, readonly OrderStatus[]> = {
   expired: ['confirmed'],
   cancelled: ['confirmed'],
   held: [],
-  confirmed: [],
+  confirmed: ['packed'],
+  packed: ['shipped'],
+  shipped: ['delivered'],
+  delivered: [],
 };
 export const canMove = (from: OrderStatus, to: OrderStatus) => moves[from].includes(to);
 
@@ -67,7 +83,10 @@ type Price = { method: PayMethod; totalPaise: number; cashFeePaise: number };
 /** What an order costs when it is paid online. The charge for cash then goes. */
 export const onlinePrice = (order: Price) => order.totalPaise - order.cashFeePaise;
 
-/** An order in cash can be paid online for as long as it has not been sent. */
+/** What the courier asks for at the door. */
+export const toCollect = (order: Price) => (order.method === 'cash' ? order.totalPaise : 0);
+
+/** An order in cash can be paid online until it is packed, because then the label asks for cash. */
 export const canSwitchToOnline = (order: Price & { status: OrderStatus }) =>
   order.method === 'cash' &&
   (order.status === 'awaiting_confirmation' || order.status === 'confirmed') &&

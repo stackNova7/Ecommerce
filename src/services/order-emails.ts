@@ -1,10 +1,11 @@
 import type { Db } from '../db/client.ts';
 import { readInvoice } from '../db/queries/invoices.ts';
 import { readOrder, readOrderDetails, type Order } from '../db/queries/orders.ts';
+import { readShipment } from '../db/queries/packing.ts';
 import { exactTime } from '../domain/dates.ts';
 import { formatRupees } from '../domain/money.ts';
 import { nameWithOptions } from '../domain/options.ts';
-import { canSwitchToOnline, onlinePrice, orderLinkDays } from '../domain/order.ts';
+import { canSwitchToOnline, onlinePrice, orderLinkDays, toCollect } from '../domain/order.ts';
 import { t } from '../i18n/index.ts';
 import { sendEmail, type EmailSettings } from './email.ts';
 import { orderLink } from './order-link.ts';
@@ -88,5 +89,30 @@ export async function sendConfirmation(
     to: order.email,
     subject: t(isPaidLater ? 'confirmation.paidSubject' : 'confirmation.subject', values),
     text: `${t(isPaidLater ? 'confirmation.paidLead' : 'confirmation.lead', values)}\n\n${t('confirmation.text', values)}`,
+  });
+}
+
+/** Says that the parcel has left, and how to follow it. */
+export async function sendSentEmail(db: Db, settings: Settings, orderId: string): Promise<void> {
+  const order = await readOrder(db, orderId);
+  const shipment = await readShipment(db, orderId);
+  if (!order || !shipment) return;
+  const { courier, trackingNumber, trackingUrl } = shipment;
+  const collect = toCollect(order);
+  const values = { number: order.number, courier, pincode: order.address.pincode };
+  const facts = [
+    t('sentEmail.courier', values),
+    trackingNumber && t('sentEmail.tracking', { tracking: trackingNumber }),
+    trackingUrl && t('sentEmail.follow', { link: trackingUrl }),
+    collect && t('confirmation.cash', { amount: formatRupees(collect) }),
+  ].filter(Boolean);
+  await sendEmail(settings, db, {
+    to: order.email,
+    subject: t('sentEmail.subject', values),
+    text: t('sentEmail.text', {
+      ...values,
+      facts: facts.join('\n'),
+      link: await orderLink(settings, order),
+    }),
   });
 }

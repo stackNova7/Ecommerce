@@ -27,11 +27,17 @@ async function shrink(file: File): Promise<Blob | null> {
   return new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.88));
 }
 
-/** Sends one photo to where photos are kept and answers with the name to store. */
-export async function uploadPhoto(file: File): Promise<Answer<{ source: string }>> {
+/**
+ * Sends one photo to where photos are kept and answers with the name to store. `plans` is the
+ * route that says where that is.
+ */
+export async function uploadPhoto(
+  file: File,
+  plans = '/api/admin/photos',
+): Promise<Answer<{ source: string }>> {
   const photo = await shrink(file);
   if (!photo) return { ok: false, status: 0, message: t('error.photo') };
-  const plan = await post<UploadPlan>('/api/admin/photos');
+  const plan = await post<UploadPlan>(plans);
   if (!plan.ok) return plan;
 
   const { url, fields } = plan.data;

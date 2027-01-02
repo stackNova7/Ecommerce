@@ -10,8 +10,10 @@ import {
   type OrderRefund,
   type Visitor,
 } from '../db/queries/orders.ts';
+import { readEvents, readPackingPhotos, readShipment, type Shipment } from '../db/queries/packing.ts';
 import type { OrderAddress } from '../db/schema.ts';
 import { canSwitchToOnline, onlinePrice, orderNumber, type OrderStatus } from '../domain/order.ts';
+import type { PhotoKind } from '../domain/packing.ts';
 import { pictureUrl } from '../domain/pictures.ts';
 import { isOrderKey, type OrderLink } from './order-link.ts';
 import { checkOrder, paymentWindow, type PaymentWindow } from './payments.ts';
@@ -63,6 +65,11 @@ export type OrderView = {
   refund: OrderRefund | null;
   /** There is one from the moment the order is confirmed. */
   hasInvoice: boolean;
+  /** When it got to each status for the first time. */
+  reached: Partial<Record<OrderStatus, number>>;
+  shipment: Shipment | null;
+  /** Taken when it was packed. They are shown once the box is closed. */
+  photos: { id: string; kind: PhotoKind; url: string }[];
   /** Set while the payment window can be opened. */
   payment: PaymentWindow | null;
   /** Set for an order that is to be paid in cash. */
@@ -82,6 +89,9 @@ export async function viewOrder(
 ): Promise<OrderView> {
   const { lines, refund } = await readOrderDetails(db, order.id);
   const razorpay = razorpayFrom(settings);
+  const reached: OrderView['reached'] = {};
+  for (const { status, at } of await readEvents(db, order.id)) reached[status] ??= at;
+  const photos = reached.packed ? await readPackingPhotos(db, order.id) : [];
   return {
     number: order.number,
     status: order.status,
@@ -105,6 +115,9 @@ export async function viewOrder(
     daysMax: order.daysMax,
     refund,
     hasInvoice: (await readInvoice(db, order.id)) !== null,
+    reached,
+    shipment: await readShipment(db, order.id),
+    photos: photos.map(({ id, kind }) => ({ id, kind, url: `/api/orders/${order.number}/photos/${id}` })),
     payment: razorpay && paymentWindow(razorpay, order),
     cash:
       order.method === 'cash'

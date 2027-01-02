@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { defineMiddleware } from 'hono/handler';
 import { z } from 'zod';
@@ -158,21 +158,27 @@ admin.post('/photos', owner, async (c) => {
 const largestPhoto = 8_000_000;
 
 /** On the laptop there is no Cloudinary, so the photo is kept in the database. */
-admin.post('/photos/laptop', owner, async (c) => {
+export async function keepOnLaptop(c: Context<ApiEnv>, isPrivate: boolean) {
   if (c.env.APP_ENV !== 'local') return problem(c, 404, 'notFound');
   const content = new Uint8Array(await c.req.arrayBuffer());
   const type = content.length <= largestPhoto ? pictureType(content) : null;
   if (!type) return problem(c, 400, 'photo');
   const [photo] = await withDb(c.env.DB, (db) =>
-    db.insert(devPhotos).values({ type, content }).returning({ id: devPhotos.id }),
+    db.insert(devPhotos).values({ type, content, isPrivate }).returning({ id: devPhotos.id }),
   );
-  return c.json({ source: `/api/photos/${photo!.id}` });
-});
+  return c.json({ source: `${isPrivate ? 'zuno/packing' : '/api/photos'}/${photo!.id}` });
+}
+admin.post('/photos/laptop', owner, (c) => keepOnLaptop(c, false));
 
 export const laptopPhotos = new Hono<ApiEnv>().get('/:id', async (c) => {
   const wanted = c.env.APP_ENV === 'local' ? idOf(c) : null;
   const [photo] = wanted
-    ? await withDb(c.env.DB, (db) => db.select().from(devPhotos).where(eq(devPhotos.id, wanted)))
+    ? await withDb(c.env.DB, (db) =>
+        db
+          .select()
+          .from(devPhotos)
+          .where(and(eq(devPhotos.id, wanted), eq(devPhotos.isPrivate, false))),
+      )
     : [];
   if (!photo) return problem(c, 404, 'notFound');
   return c.body(new Uint8Array(photo.content), 200, {
