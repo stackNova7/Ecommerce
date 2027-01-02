@@ -159,8 +159,9 @@ Money is a whole number of paise. Times are stored in UTC and shown in Indian ti
 | payments | order, Razorpay payment id (unique), amount, status, method, error |
 | payment_events | Razorpay event id (unique), type, content, processed |
 | refunds | order, return, amount, method, status, due date, Razorpay refund id, bank reference |
-| invoices, credit_notes | number, order, type, full copy of what was printed |
-| counters | next invoice number for each financial year. Order numbers need none: they are mixed up on purpose, so they do not show how many orders there are |
+| invoices | number, order, date, full copy of what was printed, cancelled. One per order counts. The store itself cannot change or delete them |
+| credit_notes | number, invoice, full copy. Added with refunds in stage 4 |
+| counters | last invoice number given out in each financial year. Order numbers need none: they are mixed up on purpose, so they do not show how many orders there are |
 | delivery_zones, delivery_prefixes | charge, days, cash allowed; pincode beginning → zone |
 | shipments | order, courier, tracking number, status, dates |
 | packing_photos | order, kind (open, sealed), Cloudinary id |
@@ -186,7 +187,7 @@ Shared cart, 60-day review and warranty tables are added in stage 7.
 6. No refund can exceed what was paid minus what was already refunded.
 7. "Lowest price in 30 days" comes from price_history and appears next to every discount.
 
-**GST wording is a switch.** A seller without GST registration may not collect tax. Until a GSTIN is entered, the store says "Price", with no GST line, and issues a plain invoice. After that it says "GST included" and issues a tax invoice. The preview's "GST included" label is only right after registration. An accountant should confirm both formats before launch.
+**GST wording is a switch.** A seller without GST registration may not collect tax. Until a GSTIN is entered, the store says "Price", with no GST line, and issues a plain invoice. That is the invoice built now. After registration the store says "GST included" and must issue a tax invoice, which is a task of stage 6. The preview's "GST included" label is only right after registration. An accountant should confirm both formats before launch.
 
 ## 6. Order, payment and refund flow
 
@@ -236,6 +237,17 @@ The key in the link is worked out from the order and the store's secret (`src/se
 
 Cash orders keep pieces for days, so one person can have three waiting, and one internet address can place ten in an hour.
 
+### Confirmation email and invoice
+
+1. In the same step in which an order becomes confirmed, it gets its invoice and an email is put in the queue. So a confirmed order without an invoice cannot exist.
+2. The email goes out at once when the shopper is on the page, and otherwise within a minute. It has the items, the total, how it is paid, the days of delivery and a link that opens the order and its invoice for 30 days.
+3. The invoice page is white paper on the dark page. The browser prints it or saves it as PDF, without the store's menu.
+4. Numbers look like `ZN/26-27/000123`. They have no gaps and start again on 1 April, by Indian time. Rule 46 of the CGST Rules asks for this and for at most 16 characters.
+5. An invoice is a copy of what was true that day. Later changes to the business, a product or an address do not touch it.
+6. A cash order that is paid online after it was confirmed gets a new invoice without the cash charge. The first is marked as cancelled and keeps its number.
+
+The owner types the legal name and address in admin, under Business.
+
 ### When things go wrong
 
 | Problem | What the store does |
@@ -251,6 +263,7 @@ Cash orders keep pieces for days, so one person can have three waiting, and one 
 | Razorpay's window goes away without telling the page | The page notices and opens the order, where it can be paid |
 | Paid amount does not match | The order is held and the owner is alerted |
 | The confirmation email cannot be sent | It is tried 8 times over a day. The shopper can ask for it again or pay online |
+| The email about a confirmed order cannot be sent | It is tried 8 times over a day. The order page and its invoice are there in any case |
 | Nobody confirms a cash order | One reminder, then it is cancelled and its pieces and coupon are given back |
 | A cash order is paid online after it was confirmed | It becomes a paid order without the cash charge, so the courier asks for nothing |
 | A cash order is paid online after it was cancelled | As for any late payment: confirmed if the pieces are there, otherwise paid back |
@@ -288,7 +301,7 @@ The free plan allows 5 timers per account. This uses 2, and the code decides wha
 | Orders | list, read, cancel, start return, confirm cash order, pay it online instead, send its email again, invoice | Owner of the order, or a guest with an emailed code or link |
 | Account | addresses, wishlist, export data, delete account | User |
 | Complaints | create, read | Customer |
-| Admin | products, stock, orders, packing photos, shipments, returns, refunds, coupons, delivery zones, customers, reports, staff, settings, log | Staff, by role |
+| Admin | products, stock, orders, packing photos, shipments, returns, refunds, coupons, delivery zones, business, customers, reports, staff, settings, log | Staff, by role |
 
 Every input is checked against a Zod schema. Errors return a short code and a message written for the shopper.
 
@@ -331,7 +344,7 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 - [x] Coupons
 - [x] Checkout, Razorpay test payments, notifications, unpaid-order check
 - [x] Cash on delivery with an email link to confirm or switch to UPI
-- [ ] Order confirmation email and invoice page
+- [x] Order confirmation email and invoice page
 
 **Done when:** every row in "When things go wrong" has a passing test, except refund failure, which belongs to stage 4.
 
@@ -362,6 +375,8 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 
 - [ ] Hindi for all buttons and messages, read by a Hindi speaker
 - [ ] Policy pages, company and grievance details on every page, dark-pattern self-check
+- [ ] Business name and address filled in before the first real order, because every invoice keeps what they were
+- [ ] After GST registration only: GST number, a tax rate for each product and the tax invoice
 - [ ] Keyboard, screen reader and contrast checks
 - [ ] Security review; data export and deletion
 - [ ] Nightly encrypted backup, and one full restore
@@ -379,7 +394,7 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 |---|---|
 | Rules | Totals, coupon splits, refunds, delivery zones, due dates, allowed status moves. Includes random carts that check the parts always equal the total |
 | Database | 20 buyers competing for the last piece, double-pressed buttons, repeated notifications, staff permissions |
-| Browser | Buy online, buy with cash, cancel, return, add a product. Phone and laptop sizes |
+| Browser | Buy online, buy with cash, print an invoice, cancel, return, add a product. Phone and laptop sizes |
 | Limits | Processor time per page, page weight, database queries per page |
 
 Rule and database tests run on every push. Browser tests run at the end of each stage and before each release. Tests use fake payment, email and photo services, so they never use up the free limits.
@@ -463,5 +478,6 @@ The store asks for automatic capture with every order, so that dashboard setting
 - Cloudflare: [Workers limits](https://developers.cloudflare.com/workers/platform/limits/), [query caching](https://developers.cloudflare.com/hyperdrive/concepts/query-caching/), [Hyperdrive pricing](https://developers.cloudflare.com/hyperdrive/platform/pricing/), [Supabase connection](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/supabase/), [rate limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
 - Razorpay: [checkout steps](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps), [notification rules](https://razorpay.com/docs/webhooks/best-practices), [notification checks](https://razorpay.com/docs/webhooks/validate-test), [refunds](https://razorpay.com/docs/api/refunds/entity)
 - Supabase: [free projects](https://supabase.com/docs/guides/platform/billing-on-supabase), [pausing](https://supabase.com/docs/guides/platform/free-project-pausing)
+- Invoices: [CBIC, CGST Rules, rule 46](https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule46_v1.00.html)
 - Tax: [CBIC, CGST Act, section 32](https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/active/chapter7/section32_v1.00.html)
 - Others: [Node.js releases](https://nodejs.org/en/about/previous-releases), [Better Auth email codes](https://www.better-auth.com/docs/plugins/email-otp), [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)

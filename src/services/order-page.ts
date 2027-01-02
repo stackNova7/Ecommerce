@@ -1,4 +1,5 @@
 import type { Db } from '../db/client.ts';
+import { readInvoice } from '../db/queries/invoices.ts';
 import {
   findOrder,
   findOrderByNumber,
@@ -60,6 +61,8 @@ export type OrderView = {
   daysMin: number;
   daysMax: number;
   refund: OrderRefund | null;
+  /** There is one from the moment the order is confirmed. */
+  hasInvoice: boolean;
   /** Set while the payment window can be opened. */
   payment: PaymentWindow | null;
   /** Set for an order that is to be paid in cash. */
@@ -101,6 +104,7 @@ export async function viewOrder(
     daysMin: order.daysMin,
     daysMax: order.daysMax,
     refund,
+    hasInvoice: (await readInvoice(db, order.id)) !== null,
     payment: razorpay && paymentWindow(razorpay, order),
     cash:
       order.method === 'cash'

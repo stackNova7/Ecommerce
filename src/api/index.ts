@@ -3,6 +3,7 @@ import { createLogin } from '../auth/login.ts';
 import { withDb } from '../db/client.ts';
 import { readDelivery } from '../db/queries/delivery.ts';
 import { logError } from '../services/log.ts';
+import { adminBusiness } from './admin-business.ts';
 import { adminCoupons } from './admin-coupons.ts';
 import { adminDelivery } from './admin-delivery.ts';
 import { admin, laptopPhotos } from './admin.ts';
@@ -54,6 +55,7 @@ api.get('/auth/callback/google', (c) =>
 api.route('/admin', admin);
 api.route('/admin', adminDelivery);
 api.route('/admin', adminCoupons);
+api.route('/admin', adminBusiness);
 api.route('/photos', laptopPhotos);
 
 api.all('*', (c) => problem(c, 404, 'notFoundTitle'));

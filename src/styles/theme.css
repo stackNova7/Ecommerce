@@ -14,6 +14,12 @@
   --on-action: #0e0f10;
   --problem: #ff9d8a;
 
+  /* What is meant for the printer, such as an invoice. */
+  --paper: #ffffff;
+  --on-paper: #17191b;
+  --on-paper-soft: #55585d;
+  --paper-line: #d5d6d9;
+
   --radius: 10px;
   --control: 52px;
   --header: 72px;

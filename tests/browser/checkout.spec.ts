@@ -5,6 +5,7 @@ import {
   emailFor,
   fillAddress,
   goToCheckout,
+  makeRoom,
   news,
   numberOf,
   payButton,
@@ -16,8 +17,7 @@ const problems: string[] = [];
 test.beforeEach(async ({ page }) => {
   problems.length = 0;
   page.on('pageerror', (error) => problems.push(error.message));
-  // All tests come from one address, and it may place only so many orders in an hour.
-  await change(`delete from rate_limits where key like 'order:ip:%'`);
+  await makeRoom();
 });
 test.afterEach(() => expect(problems).toEqual([]));
 

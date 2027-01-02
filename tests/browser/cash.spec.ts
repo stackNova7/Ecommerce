@@ -5,6 +5,8 @@ import {
   emailFor,
   fillAddress,
   goToCheckout,
+  linkFor,
+  makeRoom,
   news,
   numberOf,
   payButton,
@@ -16,8 +18,7 @@ const problems: string[] = [];
 test.beforeEach(async ({ page }) => {
   problems.length = 0;
   page.on('pageerror', (error) => problems.push(error.message));
-  // All tests come from one address, and it may place only so many orders in an hour.
-  await change(`delete from rate_limits where key like 'order%:ip:%'`);
+  await makeRoom();
 });
 test.afterEach(() => expect(problems).toEqual([]));
 
@@ -33,15 +34,6 @@ async function orderInCash(page: Page, email: string) {
   await placeButton(page).click();
   await expect(news(page)).toHaveText('Check your email to confirm this order');
 }
-/** The link in the last email about an order. */
-async function linkFor(page: Page, number: string) {
-  const inbox = await page.context().newPage();
-  await inbox.goto('/dev/emails');
-  const text = await inbox.locator('li', { hasText: number }).first().innerText();
-  await inbox.close();
-  return /http\S+\?key=\w+/.exec(text)![0];
-}
-
 test('a guest orders in cash and confirms with the link, on another device', async ({
   page,
   browser,
@@ -150,9 +142,6 @@ test('cash is not offered where it is not possible, and the reason is there', as
   await expect(payButton(page)).toHaveText('Pay ₹1,648');
   await checkLayout(page);
 
-  // Orders from other tests keep mugs, and this needs ten that are free.
-  await change(`update stock set on_hand = reserved + 20
-    where variant_id = (select id from variants where sku = 'MUG-STN-2')`);
   await page.request.put('/api/cart/items/MUG-STN-2', {
     data: { quantity: 10 },
     headers: { origin: new URL(page.url()).origin },

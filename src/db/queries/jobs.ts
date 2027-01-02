@@ -7,7 +7,8 @@ export type Job =
   | { type: 'email'; content: EmailJob }
   | { type: 'refund'; content: { refundId: string } }
   | { type: 'payment_event'; content: { eventId: string } }
-  | { type: 'cash_email'; content: { orderId: string; isReminder: boolean } };
+  | { type: 'cash_email'; content: { orderId: string; isReminder: boolean } }
+  | { type: 'confirmation_email'; content: { orderId: string; isPaidLater: boolean } };
 export type TakenJob = Job & { id: string; key: string; attempts: number };
 
 /** Minutes to wait after each try that fails. After the last one the job stays for the owner. */

@@ -6,6 +6,7 @@ import { useLimit } from '../db/queries/limits.ts';
 import {
   addCashEmail,
   cashEmailKey,
+  confirmationKey,
   confirmCash,
   placeOrder,
   readOrder,
@@ -99,9 +100,10 @@ checkout.post('/checkout', async (c) => {
       await saveAddress(db, viewer.id, { ...address, isDefault: false }); // Ten are kept at most.
     }
     if (result.order.method === 'cash') {
-      sendCashEmailNow(c, result.order.id);
+      sendNow(c, cashEmailKey(result.order.id, false));
       return c.json({ number: result.order.number, payment: null });
     }
+    if (result.order.status === 'confirmed') sendNow(c, confirmationKey(result.order.id, false));
     const order = await startPayment(db, razorpay, result.order);
     if (!order) return problem(c, 502, 'paymentOff');
     return c.json({ number: order.number, payment: paymentWindow(razorpay, order) });
@@ -109,8 +111,10 @@ checkout.post('/checkout', async (c) => {
 });
 
 /** The shopper does not wait for the email. If sending fails, the timed job tries again. */
-function sendCashEmailNow(c: Context<ApiEnv>, orderId: string) {
-  const work = withDb(c.env.DB, (db) => runJobs(db, c.env, cashEmailKey(orderId, false)));
+function sendNow(c: Context<ApiEnv>, ...keys: string[]) {
+  const work = withDb(c.env.DB, async (db) => {
+    for (const key of keys) await runJobs(db, c.env, key);
+  });
   c.executionCtx.waitUntil(work.catch((error) => logError('Email not sent yet', error)));
 }
 
@@ -160,6 +164,8 @@ checkout.post('/orders/:number/payment', async (c) => {
       // The bank said yes and Razorpay is still collecting the money, which takes seconds.
       await setCheck(db, after.id, new Date(Date.now() + 15_000));
     }
+    // A cash order paid before it was confirmed gets the first email, and one paid later the second.
+    sendNow(c, confirmationKey(order.id, false), confirmationKey(order.id, true));
     return;
   });
 });
@@ -170,7 +176,9 @@ checkout.post('/orders/:number/payment', async (c) => {
 checkout.post('/orders/:number/confirm', (c) =>
   change(c, c.req.param('number'), async (db, { order, byLink }) => {
     if (!byLink) return problem(c, 403, 'orderLink');
-    return confirmCash(db, order.id);
+    await confirmCash(db, order.id);
+    sendNow(c, confirmationKey(order.id, false));
+    return;
   }),
 );
 
@@ -188,7 +196,7 @@ checkout.post('/orders/:number/email', (c) =>
     const { allowed } = await useLimit(db, `order-email:${order.id}`, emailsAgain.max, emailsAgain.minutes);
     if (!allowed) return problem(c, 429, 'emailAgain');
     await addCashEmail(db, order.id, false);
-    sendCashEmailNow(c, order.id);
+    sendNow(c, cashEmailKey(order.id, false));
     return;
   }),
 );

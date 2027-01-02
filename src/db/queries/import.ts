@@ -8,7 +8,8 @@ import {
 } from '../../domain/import.ts';
 import { t } from '../../i18n/index.ts';
 import type { Db } from '../client.ts';
-import { freeSlugs, readDepartments, readProducts, Refused, sellerId, writeVersions } from './products.ts';
+import { freeSlugs, readDepartments, readProducts, Refused, writeVersions } from './products.ts';
+import { sellerId } from './seller.ts';
 
 export type ImportAnswer = {
   added: number;

@@ -233,7 +233,15 @@ describe('a coupon in an order', () => {
       await use(jar);
       const { number, payment } = await place(jar);
       expect(payment).toBeNull();
-      expect(await view(number, jar)).toMatchObject({ status: 'confirmed', totalPaise: 0 });
+      expect(await view(number, jar)).toMatchObject({
+        status: 'confirmed',
+        totalPaise: 0,
+        hasInvoice: true,
+      });
+      const emails = await rows('select body from dev_emails');
+      expect(emails).toHaveLength(1);
+      expect(emails[0].body).toContain('Your coupon has paid for everything.');
+      expect(emails[0].body).toContain('Delivery: ₹0\nTotal: ₹0');
       expect((await cartOf(jar)).count).toBe(0);
     } finally {
       await owner.query('update delivery_zones set charge_paise = 4900 where charge_paise = 0');

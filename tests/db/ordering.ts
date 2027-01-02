@@ -42,7 +42,7 @@ export const notebooks = 'NTB-A5-3';
 
 const clear = () =>
   owner.query(`truncate rate_limits, dev_emails, verifications, users, carts, coupons, orders, jobs,
-    payment_events, dev_razorpay cascade`);
+    counters, payment_events, dev_razorpay cascade`);
 export const setStock = (sku: string, onHand: number) =>
   owner.query('update stock set on_hand = $2 where variant_id = (select id from variants where sku = $1)', [
     sku,
@@ -111,12 +111,12 @@ export const bring = (number: string, result: object, jar: string) =>
 export const view = async (number: string, jar: string) =>
   ((await (await read(`/orders/${number}`, jar)).json()) as { order: OrderView }).order;
 export const minute = (now = new Date()) => everyMinute(settings, now);
-/** Lets time pass for one order. */
+/** Lets time pass for one order, and a second more, as the database's clock may run a little late. */
 export const age = (number: string, minutes: number) =>
   owner.query(
-    `update orders set pay_by = pay_by - make_interval(mins => $2), check_at = check_at - make_interval(mins => $2),
-       confirm_by = confirm_by - make_interval(mins => $2), remind_at = remind_at - make_interval(mins => $2),
-       created_at = created_at - make_interval(mins => $2) where number = $1`,
+    `update orders set pay_by = pay_by - make_interval(mins => $2, secs => 1), check_at = check_at - make_interval(mins => $2, secs => 1),
+       confirm_by = confirm_by - make_interval(mins => $2, secs => 1), remind_at = remind_at - make_interval(mins => $2, secs => 1),
+       created_at = created_at - make_interval(mins => $2, secs => 1) where number = $1`,
     [number, minutes],
   );
 export const story = async (number: string) =>

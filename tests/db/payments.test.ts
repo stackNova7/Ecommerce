@@ -49,6 +49,9 @@ describe('paying', () => {
     expect(event.processed_at).not.toBeNull();
     // Razorpay sends the shopper's email and phone along. The store does not keep them twice.
     expect(JSON.stringify(event)).not.toMatch(/not-kept|9999999999/);
+    // Only the email about the order is left, and the timed job sends it.
+    expect(await rows('select type from jobs')).toEqual([{ type: 'confirmation_email' }]);
+    await minute();
     expect(await rows('select from jobs')).toHaveLength(0);
   });
   it('is confirmed by asking Razorpay when nobody told us, 5 minutes later', async () => {
@@ -319,7 +322,7 @@ describe('notifications', () => {
       await age(placed.number, 5);
       await minute();
     }
-    const emails = await rows('select subject from dev_emails');
+    const emails = await rows(`select subject from dev_emails where recipient = 'boss@example.com'`);
     expect(emails).toEqual([{ subject: "Razorpay's notifications do not reach the store" }]);
   });
 });
@@ -379,7 +382,7 @@ describe('a refund', () => {
     expect(await rows('select attempts, last_error from jobs')).toEqual([
       { attempts: 8, last_error: 'Razorpay answered 400 Your account does not have enough balance.' },
     ]);
-    const emails = await rows('select body from dev_emails');
+    const emails = await rows(`select body from dev_emails where recipient = 'boss@example.com'`);
     expect(emails).toHaveLength(1);
     expect(emails[0].body).toContain('tried 8 times to send a refund');
   });

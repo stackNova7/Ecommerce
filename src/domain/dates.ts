@@ -14,3 +14,7 @@ const exact = new Intl.DateTimeFormat('en-IN', {
 });
 /** "Saturday, 2 January at 4:15 pm" */
 export const exactTime = (time: number) => exact.format(time);
+
+const full = new Intl.DateTimeFormat('en-IN', { ...inIndia, day: 'numeric', month: 'long', year: 'numeric' });
+/** "2 January 2027" */
+export const fullDate = (time: number) => full.format(time);

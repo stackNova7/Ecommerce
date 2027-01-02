@@ -25,6 +25,7 @@ import type { OrderAddress } from '../schema.ts';
 import { heldBy, placedBy, readCart, type Holder } from './cart.ts';
 import { readCartCoupon } from './coupons.ts';
 import { readDelivery } from './delivery.ts';
+import { issueInvoice } from './invoices.ts';
 import { addJob, tellOwners } from './jobs.ts';
 
 export type Order = typeof orders.$inferSelect;
@@ -51,6 +52,22 @@ async function move(
     .set({ ...settled, ...also, status: to })
     .where(eq(orders.id, order.id));
   await record(tx, order.id, to, reason);
+}
+
+/** The name of the work, so that the email can go out at once. */
+export const confirmationKey = (id: string, isPaidLater: boolean) =>
+  `${isPaidLater ? 'paid' : 'confirmed'}:${id}`;
+
+/**
+ * What every confirmed order gets: its invoice, and an email. `isPaidLater` is for a cash order
+ * that was confirmed before and has now been paid online. Call it last, see `issueInvoice`.
+ */
+async function giveInvoice(tx: Db, orderId: string, isPaidLater = false) {
+  await issueInvoice(tx, orderId);
+  await addJob(tx, confirmationKey(orderId, isPaidLater), {
+    type: 'confirmation_email',
+    content: { orderId, isPaidLater },
+  });
 }
 
 /** Gives the pieces and the coupon back. The order must be locked and neither paid nor confirmed. */
@@ -226,6 +243,7 @@ export async function placeOrder(
     // An order in cash is made now. One to be paid online is made once the money is there.
     if (isFree || isCash) await emptyCart(tx, holder, order!.id);
     if (isCash) await addCashEmail(tx, order!.id, false);
+    if (isFree) await giveInvoice(tx, order!.id);
     return { kind: 'placed', order: order! };
   });
 }
@@ -263,6 +281,7 @@ export async function confirmCash(db: Db, id: string): Promise<void> {
     const canStillBePaid =
       order.razorpayOrderId && Date.now() < order.payBy.getTime() + latePaymentMinutes * 60_000;
     await move(tx, order, 'confirmed', 'cash_confirmed', { checkAt: canStillBePaid ? order.checkAt : null });
+    await giveInvoice(tx, id);
   });
 }
 
@@ -344,11 +363,13 @@ export async function settlePayment(db: Db, payment: Payment): Promise<Settled> 
       }
       await move(tx, order!, 'confirmed', 'paid');
       await emptyCart(tx, holder, order!.id);
+      await giveInvoice(tx, order!.id);
       return 'confirmed';
     }
 
     if (isCash && isRight && order!.status === 'awaiting_confirmation') {
       await move(tx, order!, 'confirmed', 'paid', online);
+      await giveInvoice(tx, order!.id);
       return 'confirmed';
     }
     if (isCash && isRight && order!.status === 'confirmed') {
@@ -358,6 +379,7 @@ export async function settlePayment(db: Db, payment: Payment): Promise<Settled> 
         .set({ ...online, checkAt: null })
         .where(eq(orders.id, order!.id));
       await record(tx, order!.id, 'confirmed', 'paid');
+      await giveInvoice(tx, order!.id, true);
       return 'confirmed';
     }
 
@@ -373,6 +395,7 @@ export async function settlePayment(db: Db, payment: Payment): Promise<Settled> 
           where o.id = ${order!.id}`);
         // The cart was emptied when a cash order was placed. What is in it now is something new.
         if (!isCash) await emptyCart(tx, holder, order!.id);
+        await giveInvoice(tx, order!.id);
         return 'confirmed';
       }
       reason = !isRight ? 'wrong_amount' : again ? 'ordered_again' : 'sold_out';
@@ -435,6 +458,7 @@ export async function deleteOldOrders(db: Db): Promise<number> {
     with old as (
       select id from orders where status in ('expired', 'cancelled') and updated_at < now() - interval '90 days'
       and not exists (select from payments p where p.order_id = orders.id and p.status = 'paid')
+      and not exists (select from invoices i where i.order_id = orders.id)
     ), tries as (delete from payments using old where payments.order_id = old.id)
     delete from orders using old where orders.id = old.id`);
   await db.execute(sql`delete from payment_events where created_at < now() - interval '90 days'`);

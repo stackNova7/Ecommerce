@@ -3,7 +3,8 @@ import type { Options } from '../../domain/options.ts';
 import { toSlug, type DepartmentInput, type ProductInput } from '../../domain/product-input.ts';
 import { isDuplicate } from '../../services/log.ts';
 import type { Db } from '../client.ts';
-import { categories, categoryAttributes, images, products, sellers } from '../schema.ts';
+import { categories, categoryAttributes, images, products } from '../schema.ts';
+import { sellerId } from './seller.ts';
 
 type VersionFields = {
   sku: string;
@@ -110,13 +111,6 @@ async function finishSkus(db: Db, input: ProductInput): Promise<ProductInput> {
       sku: picture.sku && (names.get(picture.sku) ?? picture.sku),
     })),
   };
-}
-
-export async function sellerId(db: Db): Promise<string> {
-  const [seller] = await db.select({ id: sellers.id }).from(sellers).orderBy(asc(sellers.createdAt)).limit(1);
-  if (seller) return seller.id;
-  const [added] = await db.insert(sellers).values({ name: 'ZUNO' }).returning({ id: sellers.id });
-  return added!.id;
 }
 
 /**

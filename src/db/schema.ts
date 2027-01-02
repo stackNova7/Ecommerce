@@ -15,6 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { InvoiceContent } from '../domain/invoice.ts';
 import { orderReasons, orderStatuses, payMethods, refundReasons } from '../domain/order.ts';
 
 // Money is always a whole number of paise.
@@ -625,6 +626,34 @@ export const refunds = pgTable(
   },
   (t) => [index('refunds_order').on(t.orderId), check('refunds_amount', sql`${t.amountPaise} > 0`)],
 );
+
+/** What was printed for an order, and never changed afterwards. */
+export const invoices = pgTable(
+  'invoices',
+  {
+    id: id(),
+    number: text('number').notNull().unique(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id),
+    content: jsonb('content').$type<InvoiceContent>().notNull(),
+    issuedAt: time('issued_at').notNull(),
+    /** Set when another invoice took its place. It is kept, because its number is used. */
+    cancelledAt: time('cancelled_at'),
+  },
+  (t) => [
+    uniqueIndex('invoices_order')
+      .on(t.orderId)
+      .where(sql`${t.cancelledAt} is null`),
+  ],
+);
+
+/** Numbers that must follow each other without gaps, such as those of invoices. */
+export const counters = pgTable('counters', {
+  name: text('name').primaryKey(),
+  /** The last one that was given out. */
+  value: integer('value').notNull(),
+});
 
 /* Running the store */
 

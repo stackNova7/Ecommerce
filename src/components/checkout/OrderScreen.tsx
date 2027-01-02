@@ -167,7 +167,7 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
             : [t('order.checkEmail'), t('order.checkEmailText', { email: order.email, time: confirmBy })],
           confirmed: [
             t('order.confirmed'),
-            cash ? t('order.confirmedCash', { ...days, amount: total }) : t('order.confirmedText', days),
+            `${cash ? t('order.confirmedCash', { ...days, amount: total }) : t('order.confirmedText', days)} ${t('order.emailed', { email: order.email })}`,
           ],
           expired: refund ? [refundTitle, refundText] : [t('order.expired'), t('order.expiredText')],
           cancelled: refund ? [refundTitle, refundText] : [t('order.cancelled'), t('order.cancelledText')],
@@ -214,6 +214,7 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
             {busy === 'pay' ? t('checkout.opening') : payText.label}
           </button>
         )}
+        {order.hasInvoice && <a href={`/orders/${order.number}/invoice`}>{t('order.invoice')}</a>}
         {status === 'awaiting_payment' && !isChecking && <a href="/cart">{t('checkout.change')}</a>}
         {isUnconfirmed && !cash?.canConfirm && !isUnpaid && (
           <button
@@ -238,7 +239,7 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
         <p role="status">{isSentAgain && t('order.emailSent')}</p>
       </div>
       {payText && payText.saves && <p className="soft">{payText.saves}</p>}
-      {isLaptop && isUnconfirmed && !cash?.canConfirm && (
+      {isLaptop && (status === 'confirmed' || (isUnconfirmed && !cash?.canConfirm)) && (
         <a className="laptop" href="/dev/emails" target="_blank" rel="noopener">
           {t('order.laptop')}
         </a>

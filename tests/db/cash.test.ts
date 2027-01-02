@@ -219,7 +219,10 @@ describe('confirming', () => {
       `Please confirm your order ${waiting}`,
       `Do you still want your order ${waiting}?`,
     ]);
-    expect(await emails(answered)).toHaveLength(1);
+    expect((await emails(answered)).map((email) => email.subject)).toEqual([
+      `Please confirm your order ${answered}`,
+      `Your order ${answered} is confirmed`,
+    ]);
   });
   it('can be asked for again, but not for ever', async () => {
     const jar = await shop();

@@ -24,4 +24,8 @@ begin
   -- Price history is evidence. Only the price trigger may write it.
   revoke insert, update, delete on public.price_history from zuno_app;
   revoke all on function public.record_price() from public;
+
+  -- An invoice that somebody has is never changed or removed. It can only be marked as cancelled.
+  revoke update, delete on public.invoices from zuno_app;
+  grant update (cancelled_at) on public.invoices to zuno_app;
 end $$;

@@ -11,6 +11,25 @@ export async function change(query: string, ...values: unknown[]) {
   await client.end();
 }
 
+/**
+ * All tests come from one address, which may place only so many orders in an hour, and they buy the
+ * same mugs.
+ */
+export async function makeRoom() {
+  await change(`delete from rate_limits where key like 'order%:ip:%'`);
+  await change(`update stock set on_hand = reserved + 20
+    where variant_id = (select id from variants where sku = 'MUG-STN-2')`);
+}
+
+/** The link in the newest email about an order. */
+export async function linkFor(page: Page, number: string) {
+  const inbox = await page.context().newPage();
+  await inbox.goto('/dev/emails');
+  const text = await inbox.locator('li', { hasText: number }).first().innerText();
+  await inbox.close();
+  return /http\S+\?key=\w+/.exec(text)![0];
+}
+
 export const payButton = (page: Page) => page.getByRole('button', { name: /^Pay ₹/ });
 export const news = (page: Page) => page.getByRole('status').getByRole('heading');
 export const window_ = (page: Page) => page.getByRole('dialog', { name: /to ZUNO$/ });
