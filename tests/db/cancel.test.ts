@@ -175,3 +175,70 @@ describe('the store cancels', () => {
     expect(await stockOf(bottle)).toEqual({ free: 3, reserved: 0 });
   });
 });
+
+describe('a parcel that nobody took', () => {
+  const back = (number: string, found: Record<string, string>, cookie = boss) =>
+    act(number, 'came-back', cookie, {
+      items: Object.entries(found).map(([sku, condition]) => ({ sku, condition })),
+    });
+  const sendOff = async (number: string) => {
+    await pack(number);
+    await act(number, 'send', packer, parcel);
+  };
+
+  it('of a cash order goes back on sale, and its invoice no longer counts', async () => {
+    const { number, link } = await buyInCash([
+      [bottle, 2],
+      [notebooks, 1],
+    ]);
+    expect(await codeOf(await back(number, { [bottle]: 'good', [notebooks]: 'good' }))).toBe('orderChanged');
+    await sendOff(number);
+    expect(await stockOf(bottle)).toEqual({ free: 1, reserved: 0 });
+    // Every line has to be looked at.
+    expect(await codeOf(await back(number, { [bottle]: 'good' }))).toBe('orderChanged');
+    expect((await back(number, { [bottle]: '' })).status).toBe(400);
+    const answers = await Promise.all(
+      [1, 2].map(() => back(number, { [bottle]: 'good', [notebooks]: 'damaged' })),
+    );
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 409]);
+    expect(await stockOf(bottle)).toEqual({ free: 3, reserved: 0 });
+    expect(await stockOf(notebooks)).toEqual({ free: 19, reserved: 0 });
+    expect(
+      await rows(`select v.sku, m.reason, m.change from stock_movements m join variants v on v.id = m.variant_id
+        where m.order_id = (select id from orders where number = '${number}') and m.reason <> 'sold'
+        order by v.sku, m.change desc`),
+    ).toEqual([
+      { sku: bottle, reason: 'came_back', change: 2 },
+      { sku: notebooks, reason: 'came_back', change: 1 },
+      { sku: notebooks, reason: 'damaged', change: -1 },
+    ]);
+    expect(await view(number, link)).toMatchObject({
+      status: 'came_back',
+      refund: null,
+      hasInvoice: false,
+      canCancel: false,
+      returnable: null,
+    });
+    expect(await story(number)).toEqual(['placed', 'cash_confirmed', 'packed', 'shipped', 'came_back']);
+    const [told] = await emails('came back to us');
+    expect(told.body).toMatch(/could not be delivered and came back to us\.\n\nYou have paid nothing/);
+    expect(await codeOf(await act(number, 'delivered', boss))).toBe('orderChanged');
+  });
+
+  it('of a paid order is also paid back by itself', async () => {
+    const { jar, number } = await buy();
+    const { totalPaise } = await view(number, jar);
+    await sendOff(number);
+    expect((await back(number, { [bottle]: 'good' }, packer)).status).toBe(403);
+    expect((await back(number, { [bottle]: 'good' })).status).toBe(200);
+    await minute();
+    await minute();
+    expect(await view(number, jar)).toMatchObject({
+      status: 'came_back',
+      refund: { amountPaise: totalPaise, reason: 'came_back', sentAt: expect.any(Number) },
+    });
+    const [told] = await emails('came back to us');
+    expect(told.body).toContain('back to you by');
+    expect((await emails('is on its way back'))[0].body).toContain('could not be delivered');
+  });
+});

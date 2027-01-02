@@ -7,14 +7,20 @@ import { fieldProblems } from '../../domain/fields.ts';
 import { formatRupees } from '../../domain/money.ts';
 import { nameWithOptions } from '../../domain/options.ts';
 import { canCancel } from '../../domain/order.ts';
-import { mostPackingPhotos, photoKinds, ShipmentInput, type PhotoKind } from '../../domain/packing.ts';
+import {
+  CameBackInput,
+  mostPackingPhotos,
+  photoKinds,
+  ShipmentInput,
+  type PhotoKind,
+} from '../../domain/packing.ts';
 import { shortDate } from '../../domain/price-history.ts';
 import { t } from '../../i18n/index.ts';
 import type { Shipment } from '../../db/queries/packing.ts';
 import type { StaffOrder } from '../../services/order-desk.ts';
 import { AddressText } from '../account/AddressFields.tsx';
 import { Totals } from '../cart/Totals.tsx';
-import { showProblems, TextField } from '../ui/fields.tsx';
+import { SelectField, showProblems, TextField } from '../ui/fields.tsx';
 import './orders.css';
 
 type Props = {
@@ -44,7 +50,7 @@ export default function OrderDesk({ first, canPack, canFinish }: Props) {
     const answer = await work();
     setBusy('');
     if (answer.ok) setOrder(answer.data.order);
-    else if (answer.status === 401) signInAgain(what === 'cancel');
+    else if (answer.status === 401) signInAgain(what === 'cancel' || what === 'cameBack');
     else setProblem(answer.message);
     return answer;
   }
@@ -191,6 +197,16 @@ export default function OrderDesk({ first, canPack, canFinish }: Props) {
                 </>
               )}
             </section>
+          )}
+          {canFinish && status === 'shipped' && (
+            <details>
+              <summary>{t('orders.cameBack')}</summary>
+              <CameBackForm
+                order={order}
+                busy={busy === 'cameBack'}
+                save={(input) => move('cameBack', () => post(`${page}/came-back`, input))}
+              />
+            </details>
           )}
           {canFinish && (canCancel(status) || status === 'held') && (
             <details>
@@ -404,6 +420,63 @@ function ShipmentForm({ first, couriers, busy, save }: FormProps) {
           {t(first ? 'orders.saveParcel' : 'orders.sendNow')}
         </button>
         <p role="status">{first && isSaved && t('orders.saved')}</p>
+      </div>
+    </form>
+  );
+}
+
+type CameBackProps = {
+  order: StaffOrder;
+  busy: boolean;
+  save: (input: CameBackInput) => Promise<Changed | null>;
+};
+/** Nobody took the parcel. Someone opens it and looks at every line. */
+function CameBackForm({ order, busy, save }: CameBackProps) {
+  const [found, setFound] = useState<Record<string, string>>({});
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const form = useRef<HTMLFormElement>(null);
+
+  async function submit() {
+    const items = order.lines.map(({ sku }) => ({ sku, condition: found[sku] ?? '' }));
+    const checked = CameBackInput.safeParse({ items });
+    if (!checked.success) {
+      return showProblems(form.current, () => setProblems(fieldProblems(checked.error)));
+    }
+    setProblems({});
+    await save(checked.data);
+  }
+  return (
+    <form
+      ref={form}
+      noValidate
+      className="shipment"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <p>{t(order.collectPaise || !order.totalPaise ? 'orders.cameBackCash' : 'orders.cameBackPaid')}</p>
+      {order.lines.map((line, index) => (
+        <SelectField
+          key={line.sku}
+          label={t('returns.condition', { name: nameWithOptions(line) })}
+          value={found[line.sku] ?? ''}
+          error={problems[`items.${index}.condition`]}
+          options={[
+            ['', t('returns.chooseCondition')],
+            ['good', t('returns.condition.good')],
+            ['damaged', t('orders.cameBackDamaged')],
+          ]}
+          onChange={(event) => {
+            setFound({ ...found, [line.sku]: event.target.value });
+            setProblems({});
+          }}
+        />
+      ))}
+      <div className="row">
+        <button type="submit" className="button quiet" aria-busy={busy}>
+          {t('orders.cameBackNow')}
+        </button>
       </div>
     </form>
   );

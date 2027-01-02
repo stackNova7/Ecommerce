@@ -457,7 +457,7 @@ async function hasOrderedAgain(tx: Db, order: Order): Promise<boolean> {
       and(
         placedBy(holder),
         sql`${orders.createdAt} > ${order.createdAt}`,
-        sql`${orders.status} not in ('awaiting_payment', 'expired', 'cancelled')`,
+        sql`${orders.status} not in ('awaiting_payment', 'expired', 'cancelled', 'came_back')`,
       ),
     )
     .limit(1);

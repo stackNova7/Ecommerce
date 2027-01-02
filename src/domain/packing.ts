@@ -13,7 +13,7 @@ export const orderGroups = {
   delivered: ['delivered'],
   waiting: ['awaiting_payment', 'awaiting_confirmation'],
   held: ['held'],
-  closed: ['cancelled', 'expired'],
+  closed: ['cancelled', 'expired', 'came_back'],
 } as const satisfies Record<string, readonly OrderStatus[]>;
 export type OrderGroup = keyof typeof orderGroups;
 export const groupNames = Object.keys(orderGroups) as OrderGroup[];
@@ -44,6 +44,19 @@ export const ShipmentInput = z.object({
   trackingUrl: optional(300).refine((text) => !text || https(text), t('input.trackingUrl')),
 });
 export type ShipmentInput = z.infer<typeof ShipmentInput>;
+
+/** What was in a parcel that nobody took. Good pieces are sold again, damaged ones written off. */
+export const CameBackInput = z.object({
+  items: z
+    .array(
+      z.object({
+        sku: z.string().max(60),
+        condition: z.enum(['good', 'damaged'], { error: t('input.needed') }),
+      }),
+    )
+    .min(1),
+});
+export type CameBackInput = z.infer<typeof CameBackInput>;
 
 const day = 86_400_000;
 /** The last day on which it arrives in time, counted from when the order was confirmed. */

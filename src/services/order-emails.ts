@@ -122,11 +122,10 @@ export async function sendSentEmail(db: Db, settings: Settings, orderId: string)
 /** Says that an order is cancelled, and by when the money goes back. */
 export async function sendCancelledEmail(db: Db, settings: Settings, orderId: string): Promise<void> {
   const order = await readOrder(db, orderId);
-  if (order?.status !== 'cancelled') return;
+  if (order?.status !== 'cancelled' && order?.status !== 'came_back') return;
   const { refund } = await readOrderDetails(db, orderId);
-  const isByStore = refund
-    ? refund.reason === 'store_cancelled'
-    : (await readEvents(db, orderId)).some((event) => event.reason === 'cancelled_by_store');
+  const why = (await readEvents(db, orderId)).at(-1)?.reason;
+  const lead = why === 'came_back' ? 'cameBack' : why === 'cancelled_by_store' ? 'byStore' : 'byYou';
   const values = { number: order.number, link: await orderLink(settings, order) };
   const money = refund
     ? t('cancelledEmail.refund', {
@@ -136,10 +135,10 @@ export async function sendCancelledEmail(db: Db, settings: Settings, orderId: st
     : t('cancelledEmail.nothing');
   await sendEmail(settings, db, {
     to: order.email,
-    subject: t('cancelledEmail.subject', values),
+    subject: t(lead === 'cameBack' ? 'cancelledEmail.cameBackSubject' : 'cancelledEmail.subject', values),
     text: t('cancelledEmail.text', {
       ...values,
-      lead: t(isByStore ? 'cancelledEmail.byStore' : 'cancelledEmail.byYou', values),
+      lead: t(`cancelledEmail.${lead}`, values),
       money,
     }),
   });
@@ -157,6 +156,16 @@ export async function sendReturnEmail(
   // The refund has its own email once it is sent, and the customer wrote the request.
   if (!order || status === 'refunded' || status === 'requested') return;
   const { refund } = one;
+  // By the time it is sent, the customer may have answered or the money may have gone.
+  const needsUpi = status === 'refund_due' && (refund?.upi === 'needed' || refund?.upi === 'refused');
+  const key =
+    status === 'refund_due' && refund?.upi
+      ? refund.upi === 'refused'
+        ? 'upiRefused'
+        : needsUpi
+          ? 'upiNeeded'
+          : status
+      : status;
   const values = {
     number: order.number,
     courier: one.courier ?? '',
@@ -164,7 +173,7 @@ export async function sendReturnEmail(
     date: refund ? fullDate(refund.dueAt) : '',
   };
   const lines = [
-    t(`returnEmail.${status}`, values),
+    t(`returnEmail.${key}`, values),
     // Each answer belongs to one step, and is not repeated with the next.
     status !== 'picked_up' && status !== 'checking' && one.answer,
     status === 'picked_up' && one.trackingNumber && t('sentEmail.tracking', { tracking: one.trackingNumber }),

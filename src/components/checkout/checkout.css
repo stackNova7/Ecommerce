@@ -209,6 +209,20 @@
 .order .refund dd {
   overflow-wrap: anywhere;
 }
+.order .upi,
+.order .upi form {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+  max-width: 520px;
+}
+.order .upi .field {
+  width: 100%;
+}
+.order .upi h3 {
+  font-size: 19px;
+  font-weight: 560;
+}
 .order .sure {
   display: grid;
   gap: 12px;

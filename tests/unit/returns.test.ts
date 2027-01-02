@@ -3,12 +3,16 @@ import {
   CheckInput,
   expectedBy,
   paidFor,
+  PaidInput,
   refundBy,
   returnBy,
   ReturnInput,
   returnProblem,
+  UpiInput,
+  upiLink,
   workingDays,
 } from '../../src/domain/returns.ts';
+import { lock, unlock } from '../../src/services/locked-text.ts';
 
 const india = (time: string) => new Date(`${time}+05:30`).getTime();
 const lastMoment = (day: string) => india(`${day}T23:59:59.999`);
@@ -100,4 +104,59 @@ it('a refusal after the check always has a reason', () => {
   expect(CheckInput.safeParse({ items, answer: 'It was worn' }).success).toBe(true);
   expect(CheckInput.safeParse({ items: [{ sku: 'A', condition: 'good' }], answer: '' }).success).toBe(true);
   expect(CheckInput.safeParse({ items: [{ sku: 'A', condition: '' }], answer: '' }).success).toBe(false);
+});
+
+describe('money by UPI', () => {
+  it('goes to something that looks like a UPI ID', () => {
+    for (const upi of ['asha@okicici', ' asha.rao-1@ybl ', '9876543210@paytm', 'A_b@Axl']) {
+      expect(UpiInput.safeParse({ upi }).data).toEqual({ upi: upi.trim() });
+    }
+    for (const upi of [
+      '',
+      'asha',
+      'asha@',
+      '@ybl',
+      'asha@example.com',
+      'a b@ybl',
+      'asha@ybl?am=1',
+      'asha@1',
+    ]) {
+      expect(UpiInput.safeParse({ upi }).success).toBe(false);
+    }
+  });
+  it('is proven by a number of 12 digits', () => {
+    expect(PaidInput.safeParse({ reference: ' 4123 4567 8901 ' }).data).toEqual({
+      reference: '412345678901',
+    });
+    for (const reference of ['', '41234567890', '4123456789012', 'T41234567890']) {
+      expect(PaidInput.safeParse({ reference }).success).toBe(false);
+    }
+  });
+  it('opens in the app with the exact amount, whatever the name holds', () => {
+    const link = upiLink({
+      upi: 'asha@ybl',
+      name: 'Asha & Ravi?am=1',
+      amountPaise: 134805,
+      number: 'ZN12345678',
+    });
+    expect(link).toBe(
+      'upi://pay?pa=asha%40ybl&pn=Asha%20%26%20Ravi%3Fam%3D1&am=1348.05&cu=INR&tn=ZUNO%20ZN12345678',
+    );
+    expect(new URL(link).searchParams.getAll('am')).toEqual(['1348.05']);
+  });
+});
+
+describe('a locked text', () => {
+  it('opens only with the same secret and for the same row', async () => {
+    const locked = await lock('asha@ybl', 'secret', 'row 1');
+    expect(locked).not.toContain('asha');
+    expect(await unlock(locked, 'secret', 'row 1')).toBe('asha@ybl');
+    expect(await unlock(locked, 'secret', 'row 2')).toBeNull();
+    expect(await unlock(locked, 'other', 'row 1')).toBeNull();
+    for (const broken of ['', 'x', locked.slice(0, -4), `2${locked.slice(1)}`, 'asha@ybl']) {
+      expect(await unlock(broken, 'secret', 'row 1')).toBeNull();
+    }
+    // The same text looks different each time, so equal ones cannot be found.
+    expect(await lock('asha@ybl', 'secret', 'row 1')).not.toBe(locked);
+  });
 });

@@ -199,7 +199,7 @@ export const stockMovements = pgTable(
       .references(() => variants.id),
     change: integer('change').notNull(),
     reason: text('reason', {
-      enum: ['received', 'sold', 'returned', 'damaged', 'corrected'],
+      enum: ['received', 'sold', 'returned', 'came_back', 'damaged', 'corrected'],
     }).notNull(),
     orderId: uuid('order_id'),
     userId: uuid('user_id'),
@@ -727,7 +727,7 @@ export const refunds = pgTable(
     status: text('status', { enum: ['waiting', 'sent'] })
       .notNull()
       .default('waiting'),
-    /** By when it has to be sent. It never moves, whatever goes wrong. */
+    /** By when it has to be sent. It only moves while a UPI ID is missing, never when something fails. */
     dueAt: time('due_at').notNull(),
     razorpayId: text('razorpay_id').unique(),
     sentAt: time('sent_at'),
@@ -737,7 +737,9 @@ export const refunds = pgTable(
     /** Goes up when Razorpay could not pay it, so that the next try counts as a new refund. */
     attempt: smallint('attempt').notNull().default(0),
     problem: text('problem'),
-    /** When Razorpay was last asked about it, and when the owner was told that time is running out. */
+    /** The customer's UPI ID, unreadable here. Deleted some time after the money is sent. */
+    upi: text('upi'),
+    /** When Razorpay was last asked about it, and when someone was told that time is running out. */
     askedAt: time('asked_at'),
     warnedAt: time('warned_at'),
     ...stamps,
@@ -748,6 +750,10 @@ export const refunds = pgTable(
     index('refunds_open')
       .on(t.dueAt)
       .where(sql`${t.status} = 'waiting' or ${t.arrivedAt} is null`),
+    // One payment in the owner's app cannot settle two refunds.
+    uniqueIndex('refunds_upi_reference')
+      .on(t.bankReference)
+      .where(sql`${t.method} = 'upi'`),
     check('refunds_amount', sql`${t.amountPaise} > 0`),
     check('refunds_way', sql`(${t.method} = 'online') = (${t.paymentId} is not null)`),
   ],

@@ -2,11 +2,12 @@ import { t } from '../../i18n/index.ts';
 import type { OrderView } from '../../services/order-page.ts';
 import { Progress } from './Progress.tsx';
 
-const steps = ['confirmed', 'packed', 'shipped', 'delivered'] as const;
+const onTheWay = ['confirmed', 'packed', 'shipped'] as const;
 
 /** Where the order is, how to follow the parcel, and how it was packed. */
 export function Parcel({ order }: { order: OrderView }) {
   const { shipment, photos, reached } = order;
+  const steps = [...onTheWay, order.status === 'came_back' ? 'came_back' : 'delivered'] as const;
   if (!steps.some((step) => step === order.status)) return null;
   const rows = [
     { name: t('order.step.placed'), at: order.placedAt },

@@ -207,6 +207,7 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
             t('order.delivered'),
             t('order.deliveredText', { date: exactTime(order.shipment?.deliveredAt ?? order.placedAt) }),
           ],
+          came_back: [t('order.cameBack'), t(refund ? 'order.cameBackRefund' : 'order.cameBackCash')],
           expired: refund ? [refundTitle, refundText] : [t('order.expired'), t('order.expiredText')],
           cancelled:
             refund && refund.reason !== 'cancelled' && refund.reason !== 'store_cancelled'
@@ -298,14 +299,14 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
           {t('order.laptop')}
         </a>
       )}
-      {status !== 'expired' && status !== 'cancelled' && refund && (
+      {status !== 'expired' && status !== 'cancelled' && status !== 'came_back' && refund && (
         <p>
           {refundTitle}. {refundText}
         </p>
       )}
       {refund && <RefundFacts refund={refund} />}
       {order.returns.map((one) => (
-        <ReturnCard key={one.id} one={one} number={order.number} />
+        <ReturnCard key={one.id} one={one} number={order.number} update={setOrder} />
       ))}
       <Parcel order={order} />
       {order.returnable && (

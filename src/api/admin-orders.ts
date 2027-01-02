@@ -8,6 +8,7 @@ import {
   countOrders,
   findPackingPhoto,
   listStaffOrders,
+  markCameBack,
   markDelivered,
   markPacked,
   markSent,
@@ -16,7 +17,14 @@ import {
   type StepResult,
 } from '../db/queries/packing.ts';
 import { fieldProblems } from '../domain/fields.ts';
-import { groupNames, mostPackingPhotos, packerGroups, PhotoInput, ShipmentInput } from '../domain/packing.ts';
+import {
+  CameBackInput,
+  groupNames,
+  mostPackingPhotos,
+  packerGroups,
+  PhotoInput,
+  ShipmentInput,
+} from '../domain/packing.ts';
 import { findStaffOrder, viewStaffOrder } from '../services/order-desk.ts';
 import { openPrivatePhoto, planUpload } from '../services/photos.ts';
 import { keepOnLaptop, ownerJustNow, staffOnly } from './admin.ts';
@@ -133,7 +141,22 @@ adminOrders.post(`${one}/delivered`, staffOnly('owner'), async (c) =>
   step(c, (db, number) => markDelivered(db, number, c.var.viewer.id)),
 );
 
-/** What was paid goes back by itself, so this asks for a fresh sign-in like every refund. */
+/** What was paid online goes back by itself, so this asks for a fresh sign-in like every refund. */
+adminOrders.post(`${one}/came-back`, ownerJustNow(), async (c) => {
+  const input = CameBackInput.safeParse(await body(c));
+  if (!input.success) return problem(c, 400, 'fields', {}, fieldProblems(input.error));
+  return withDb(c.env.DB, async (db) => {
+    const number = c.req.param('number');
+    const order = await findStaffOrder(db, number, 'owner');
+    if (!order) return problem(c, 404, 'notFound');
+    const result = await markCameBack(db, number, input.data, c.var.viewer.id);
+    if (result !== 'done') return problem(c, 409, 'orderChanged');
+    sendNow(c, cancelledKey(order.id));
+    return c.json({ order: await readFor(c, db) });
+  });
+});
+
+/** The same is true for an order that the store cannot send. */
 adminOrders.post(`${one}/cancel`, ownerJustNow(), async (c) =>
   withDb(c.env.DB, async (db) => {
     const order = await findStaffOrder(db, c.req.param('number'), 'owner');

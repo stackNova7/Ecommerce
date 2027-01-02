@@ -63,3 +63,36 @@ export async function buy(page: Page, email: string) {
   await expect(news(page)).toHaveText('Thank you, your order is confirmed');
   return numberOf(page);
 }
+
+/* Cash */
+
+export const cash = (page: Page) => page.getByRole('radio', { name: /^Cash on delivery/ });
+export const placeButton = (page: Page) => page.getByRole('button', { name: 'Place order, ₹1,678 in cash' });
+
+/** Orders two mugs in cash and waits on the page of the order. */
+export async function orderInCash(page: Page, email: string) {
+  await goToCheckout(page);
+  await page.getByLabel('Email').fill(email);
+  await fillAddress(page);
+  await cash(page).check();
+  await placeButton(page).click();
+  await expect(news(page)).toHaveText('Check your email to confirm this order');
+}
+
+/* What staff do */
+
+/** From an order that is ready to pack to a parcel with the courier, on its page in admin. */
+export async function packAndSend(desk: Page) {
+  const status = desk.locator('.news').getByRole('heading');
+  await expect(status).toHaveText('Ready to pack');
+  for (const box of ['open', 'closed']) {
+    const chosen = desk.waitForEvent('filechooser');
+    await desk.getByRole('button', { name: `Photograph the ${box} box` }).click();
+    await (await chosen).setFiles('public/samples/mugs.webp');
+    await expect(desk.getByRole('img', { name: `The ${box} box` })).toBeVisible();
+  }
+  await desk.getByRole('button', { name: 'Mark as packed' }).click();
+  await desk.getByLabel('Courier').fill('India Post');
+  await desk.getByRole('button', { name: 'Mark as sent' }).click();
+  await expect(status).toHaveText('On its way');
+}

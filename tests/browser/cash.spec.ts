@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { checkLayout, openAsOwner } from './helpers.ts';
 import {
+  cash,
   change,
   emailFor,
   fillAddress,
@@ -9,7 +10,9 @@ import {
   makeRoom,
   news,
   numberOf,
+  orderInCash,
   payButton,
+  placeButton,
   pressIn,
   window_,
 } from './ordering.ts';
@@ -22,18 +25,6 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(problems).toEqual([]));
 
-const cash = (page: Page) => page.getByRole('radio', { name: /^Cash on delivery/ });
-const placeButton = (page: Page) => page.getByRole('button', { name: 'Place order, ₹1,678 in cash' });
-
-/** Orders two mugs in cash and waits on the page of the order. */
-async function orderInCash(page: Page, email: string) {
-  await goToCheckout(page);
-  await page.getByLabel('Email').fill(email);
-  await fillAddress(page);
-  await cash(page).check();
-  await placeButton(page).click();
-  await expect(news(page)).toHaveText('Check your email to confirm this order');
-}
 test('a guest orders in cash and confirms with the link, on another device', async ({
   page,
   browser,

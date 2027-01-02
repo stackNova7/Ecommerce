@@ -6,6 +6,8 @@ export const orderStatuses = [
   'packed',
   'shipped',
   'delivered',
+  /** Nobody took the parcel, and it is here again. */
+  'came_back',
   'expired',
   'cancelled',
   'held',
@@ -34,6 +36,7 @@ export const orderReasons = [
   'packed',
   'shipped',
   'delivered',
+  'came_back',
   'cancelled_by_customer',
   'cancelled_by_store',
 ] as const;
@@ -48,6 +51,7 @@ export const refundReasons = [
   'already_packed',
   'cancelled',
   'store_cancelled',
+  'came_back',
   'returned',
 ] as const;
 export type RefundReason = (typeof refundReasons)[number];
@@ -61,8 +65,9 @@ const moves: Record<OrderStatus, readonly OrderStatus[]> = {
   held: ['cancelled'],
   confirmed: ['packed', 'cancelled'],
   packed: ['shipped', 'cancelled'],
-  shipped: ['delivered'],
+  shipped: ['delivered', 'came_back'],
   delivered: [],
+  came_back: [],
 };
 export const canMove = (from: OrderStatus, to: OrderStatus) => moves[from].includes(to);
 

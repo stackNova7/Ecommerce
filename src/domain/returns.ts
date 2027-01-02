@@ -166,3 +166,40 @@ export type CheckInput = z.infer<typeof CheckInput>;
 export const refundMethods = ['online', 'upi'] as const;
 export type RefundMethod = (typeof refundMethods)[number];
 export const refundMethodFor = (method: PayMethod): RefundMethod => (method === 'cash' ? 'upi' : 'online');
+
+/* Money by UPI */
+
+/** Such as asha@okicici. Spaces around it are a slip of the thumb. */
+export const UpiInput = z.object({
+  upi: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9._-]{2,64}@[a-z][a-z0-9]{1,63}$/i, t('input.upi')),
+});
+/** Every UPI payment has a number of 12 digits. People copy it with spaces. */
+export const PaidInput = z.object({
+  reference: z
+    .string()
+    .transform((text) => text.replace(/\s/g, ''))
+    .pipe(z.string().regex(/^\d{12}$/, t('input.upiReference'))),
+});
+
+/** Where a refund by UPI stands. Null for one that goes back online. */
+export type UpiState = 'needed' | 'refused' | 'given' | 'done';
+
+/** For how long the UPI ID is kept after the money is sent, in case the customer asks. */
+export const upiDays = 30;
+
+/** Opens the owner's UPI app with everything filled in. */
+export function upiLink(pay: { upi: string; name: string; amountPaise: number; number: string }): string {
+  const parts = {
+    pa: pay.upi,
+    pn: pay.name,
+    am: (pay.amountPaise / 100).toFixed(2),
+    cu: 'INR',
+    tn: `ZUNO ${pay.number}`,
+  };
+  // Some UPI apps show a plus sign for a space, so spaces are written the long way.
+  const text = Object.entries(parts).map(([name, value]) => `${name}=${encodeURIComponent(value)}`);
+  return `upi://pay?${text.join('&')}`;
+}

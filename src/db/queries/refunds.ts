@@ -1,7 +1,14 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { formatRupees } from '../../domain/money.ts';
 import type { RefundReason } from '../../domain/order.ts';
-import { canMoveReturn, refundBy, type RefundMethod, type ReturnStatus } from '../../domain/returns.ts';
+import {
+  canMoveReturn,
+  refundBy,
+  upiDays,
+  type RefundMethod,
+  type ReturnStatus,
+  type UpiState,
+} from '../../domain/returns.ts';
 import { t } from '../../i18n/index.ts';
 import type { Db } from '../client.ts';
 import { jobs, orders, payments, refunds, returnEvents, returns } from '../schema.ts';
@@ -90,6 +97,9 @@ export async function readRefund(db: Db, id: string) {
       attempt: refunds.attempt,
       amountPaise: refunds.amountPaise,
       reason: refunds.reason,
+      returnId: refunds.returnId,
+      upi: refunds.upi,
+      name: sql<string>`${orders.address} ->> 'name'`,
       razorpayPaymentId: payments.razorpayId,
       number: orders.number,
       email: orders.email,
@@ -127,7 +137,7 @@ export async function markRefundSent(db: Db, refund: RefundToSend, sent: Razorpa
     if (!row) return;
     await moveItsReturn(tx, row.returnId, 'refunded');
     const values = { number: refund.number, amount: formatRupees(refund.amountPaise) };
-    await addJob(tx, `refund-sent:${refund.id}:${refund.attempt}`, {
+    await addJob(tx, sentEmailKey(refund), {
       type: 'email',
       content: {
         to: refund.email,
@@ -200,6 +210,9 @@ export async function refundsToAskAbout(db: Db, most = 5): Promise<string[]> {
   return rows.map((row) => row.id);
 }
 
+/** Nobody can pay by UPI before the customer has said where to. */
+const isPayable = sql`(${refunds.method} = 'online' or ${refunds.upi} is not null)`;
+
 /** One email to the owner for each refund that is not sent and has less than a day left. */
 export async function warnAboutRefunds(db: Db): Promise<void> {
   await db.transaction(async (tx) => {
@@ -210,6 +223,7 @@ export async function warnAboutRefunds(db: Db): Promise<void> {
         and(
           eq(refunds.status, 'waiting'),
           isNull(refunds.warnedAt),
+          isPayable,
           sql`${refunds.dueAt} < now() + interval '1 day'`,
         ),
       )
@@ -222,6 +236,104 @@ export async function warnAboutRefunds(db: Db): Promise<void> {
     }
   });
 }
+
+/* Money by UPI, for orders that were paid in cash */
+
+const waitingUpi = and(eq(refunds.method, 'upi'), eq(refunds.status, 'waiting'));
+
+/**
+ * Keeps where the customer wants the money, already locked. The days to send it count from now when
+ * it was missing. False when there is nothing to send, or it has been sent.
+ */
+export async function saveUpi(db: Db, returnId: string, upi: string, now = Date.now()): Promise<boolean> {
+  const due = new Date(refundBy(now));
+  const { rowCount } = await db
+    .update(refunds)
+    .set({
+      upi,
+      problem: null,
+      dueAt: sql`case when ${refunds.upi} is null then greatest(${refunds.dueAt}, ${due}) else ${refunds.dueAt} end`,
+      warnedAt: sql`case when ${refunds.upi} is null then null else ${refunds.warnedAt} end`,
+    })
+    .where(and(eq(refunds.returnId, returnId), waitingUpi));
+  return rowCount === 1;
+}
+
+/** An email that asks the customer for the UPI ID, again when `key` is new. */
+const askForUpi = (tx: Db, key: string, returnId: string) =>
+  addJob(tx, key, { type: 'return_email', content: { returnId, status: 'refund_due' } });
+
+/** The owner's app does not know the UPI ID, so the customer has to look again. */
+export async function refuseUpi(db: Db, id: string, now = Date.now()): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(refunds)
+      .set({ upi: null, problem: t('refunds.upiRefused'), warnedAt: null })
+      .where(and(eq(refunds.id, id), waitingUpi, isNotNull(refunds.upi)))
+      .returning({ returnId: refunds.returnId });
+    if (row) await askForUpi(tx, `upi-refused:${id}:${now}`, row.returnId!);
+    return Boolean(row);
+  });
+}
+
+/** The owner has paid it in their own app and typed the number of that payment. */
+export async function markPaidByUpi(
+  db: Db,
+  refund: RefundToSend,
+  reference: string,
+  userId: string,
+): Promise<'paid' | 'changed' | 'used'> {
+  return db.transaction(async (tx) => {
+    // One at a time, so that two refunds cannot take the same number at the same moment.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`upi:${reference}`}))`);
+    const isIt = and(eq(refunds.method, 'upi'), eq(refunds.bankReference, reference));
+    if (await tx.$count(refunds, isIt)) return 'used';
+    const [row] = await tx
+      .update(refunds)
+      .set({ status: 'sent', sentAt: sql`now()`, arrivedAt: sql`now()`, bankReference: reference })
+      .where(and(eq(refunds.id, refund.id), waitingUpi, isNotNull(refunds.upi)))
+      .returning({ returnId: refunds.returnId });
+    if (!row) return 'changed';
+    await moveItsReturn(tx, row.returnId, 'refunded', userId);
+    const values = { number: refund.number, amount: formatRupees(refund.amountPaise), reference };
+    await addJob(tx, sentEmailKey(refund), {
+      type: 'email',
+      content: {
+        to: refund.email,
+        subject: t('refund.upiSubject', values),
+        text: t('refund.upiText', { ...values, reason: t(`refund.${refund.reason}`) }),
+      },
+    });
+    return 'paid';
+  });
+}
+export const sentEmailKey = (refund: { id: string; attempt: number }) =>
+  `refund-sent:${refund.id}:${refund.attempt}`;
+
+/** One more email when a customer has not said for two days where the money should go. */
+export async function remindAboutUpi(db: Db): Promise<void> {
+  await db.transaction(async (tx) => {
+    const late = await tx
+      .update(refunds)
+      .set({ warnedAt: sql`now()` })
+      .where(
+        and(
+          waitingUpi,
+          isNull(refunds.upi),
+          isNull(refunds.warnedAt),
+          sql`${refunds.updatedAt} < now() - interval '2 days'`,
+        ),
+      )
+      .returning({ id: refunds.id, returnId: refunds.returnId });
+    for (const { id, returnId } of late) await askForUpi(tx, `upi-reminder:${id}`, returnId!);
+  });
+}
+
+export const deleteOldUpi = (db: Db) =>
+  db
+    .update(refunds)
+    .set({ upi: null })
+    .where(and(isNotNull(refunds.upi), sql`${refunds.sentAt} < now() - make_interval(days => ${upiDays})`));
 
 /* Reading */
 
@@ -236,7 +348,18 @@ export type OrderRefund = {
   /** Empty until the bank has it. */
   arrivedAt: number | null;
   bankReference: string | null;
+  upi: UpiState | null;
 };
+const upiState = (row: typeof refunds.$inferSelect): UpiState | null =>
+  row.method === 'online'
+    ? null
+    : row.status === 'sent'
+      ? 'done'
+      : row.upi
+        ? 'given'
+        : row.problem
+          ? 'refused'
+          : 'needed';
 export const viewRefund = (row: typeof refunds.$inferSelect): OrderRefund => ({
   amountPaise: row.amountPaise,
   reason: row.reason,
@@ -245,6 +368,7 @@ export const viewRefund = (row: typeof refunds.$inferSelect): OrderRefund => ({
   sentAt: row.sentAt?.getTime() ?? null,
   arrivedAt: row.arrivedAt?.getTime() ?? null,
   bankReference: row.bankReference,
+  upi: upiState(row),
 });
 
 /** The newest one for the order itself. Those for returns are shown with the return. */

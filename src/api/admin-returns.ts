@@ -1,6 +1,14 @@
 import { Hono, type Context } from 'hono';
 import { withDb, type Db } from '../db/client.ts';
-import { listRefunds, queueRefund, readRefund, refundKey } from '../db/queries/refunds.ts';
+import {
+  listRefunds,
+  markPaidByUpi,
+  queueRefund,
+  readRefund,
+  refundKey,
+  refuseUpi,
+  sentEmailKey,
+} from '../db/queries/refunds.ts';
 import {
   approveReturn,
   checkReturn,
@@ -11,8 +19,10 @@ import {
   returnEmailKey,
 } from '../db/queries/returns.ts';
 import { fieldProblems } from '../domain/fields.ts';
-import { AnswerInput, ApproveInput, CheckInput, PickupInput } from '../domain/returns.ts';
+import { AnswerInput, ApproveInput, CheckInput, PaidInput, PickupInput, upiLink } from '../domain/returns.ts';
+import { t } from '../i18n/index.ts';
 import { runJobs } from '../services/job-runner.ts';
+import { unlock } from '../services/locked-text.ts';
 import { openPrivatePhoto } from '../services/photos.ts';
 import { viewStaffReturn } from '../services/returns-desk.ts';
 import { ownerJustNow, staffOnly } from './admin.ts';
@@ -93,3 +103,47 @@ adminReturns.post('/refunds/:id/send', ownerJustNow(), (c) =>
     return c.json(await readList(db));
   }),
 );
+
+/** Shown one at a time and only to the owner, who pays it in their own UPI app. */
+adminReturns.post('/refunds/:id/open', ownerJustNow(), (c) =>
+  withDb(c.env.DB, async (db) => {
+    const wanted = idOf(c);
+    const refund = wanted && (await readRefund(db, wanted));
+    if (!refund) return problem(c, 404, 'notFound');
+    if (refund.status !== 'waiting' || !refund.upi || !refund.returnId) {
+      return problem(c, 409, 'refundChanged');
+    }
+    const upi = await unlock(refund.upi, c.env.AUTH_SECRET, refund.returnId);
+    if (!upi) {
+      // The store has a new secret since then, so only the customer can say it again.
+      await refuseUpi(db, refund.id);
+      return problem(c, 409, 'refundChanged');
+    }
+    return c.json({ upi, name: refund.name, link: upiLink({ ...refund, upi }) });
+  }),
+);
+
+adminReturns.post('/refunds/:id/upi-refused', ownerJustNow(), (c) =>
+  withDb(c.env.DB, async (db) => {
+    const wanted = idOf(c);
+    if (!wanted || !(await refuseUpi(db, wanted))) return problem(c, 409, 'refundChanged');
+    return c.json(await readList(db));
+  }),
+);
+
+adminReturns.post('/refunds/:id/paid', ownerJustNow(), async (c) => {
+  const input = PaidInput.safeParse(await body(c));
+  if (!input.success) return problem(c, 400, 'fields', {}, fieldProblems(input.error));
+  return withDb(c.env.DB, async (db) => {
+    const wanted = idOf(c);
+    const refund = wanted && (await readRefund(db, wanted));
+    if (!refund) return problem(c, 404, 'notFound');
+    const result = await markPaidByUpi(db, refund, input.data.reference, c.var.viewer.id);
+    if (result === 'changed') return problem(c, 409, 'refundChanged');
+    if (result === 'used') {
+      return problem(c, 409, 'fields', {}, { reference: t('input.upiReferenceUsed') });
+    }
+    sendNow(c, sentEmailKey(refund));
+    return c.json(await readList(db));
+  });
+});

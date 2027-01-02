@@ -5,6 +5,7 @@ import { formatRupees } from '../../domain/money.ts';
 import { shortDate } from '../../domain/price-history.ts';
 import { t } from '../../i18n/index.ts';
 import type { RefundRow } from '../../db/queries/refunds.ts';
+import { UpiPayment } from './UpiPayment.tsx';
 import './orders.css';
 
 type Lists = { waiting: RefundRow[]; sent: RefundRow[] };
@@ -39,12 +40,14 @@ export default function RefundList({ first }: { first: Lists }) {
           <ul>
             {lists.waiting.map((row) => (
               <Row key={row.id} row={row}>
-                <p>
-                  {t(Date.now() > row.dueAt ? 'refunds.late' : 'refunds.dueAt', {
-                    date: shortDate(row.dueAt),
-                  })}
-                </p>
-                {row.problem && (
+                {(row.method === 'online' || row.upi === 'given') && (
+                  <p>
+                    {t(Date.now() > row.dueAt ? 'refunds.late' : 'refunds.dueAt', {
+                      date: shortDate(row.dueAt),
+                    })}
+                  </p>
+                )}
+                {row.problem && row.method === 'online' && (
                   <p className="soft small">{t('refunds.problem', { problem: row.problem })}</p>
                 )}
                 {row.isTrying && <p className="soft small">{t('refunds.trying')}</p>}
@@ -59,8 +62,12 @@ export default function RefundList({ first }: { first: Lists }) {
                       ? t('refunds.sending')
                       : t('refunds.send', { amount: formatRupees(row.amountPaise) })}
                   </button>
+                ) : row.upi === 'given' ? (
+                  <UpiPayment row={row} update={setLists} />
                 ) : (
-                  <p className="soft small">{t('refunds.byHand')}</p>
+                  <p className="soft small">
+                    {t(row.upi === 'refused' ? 'refunds.upiRefused' : 'refunds.upiNeeded')}
+                  </p>
                 )}
               </Row>
             ))}

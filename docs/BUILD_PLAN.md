@@ -195,10 +195,10 @@ Shared cart, 60-day review and warranty tables are added in stage 7.
 
 ```
 Online:  awaiting payment → confirmed → packed → shipped → delivered
-              └→ expired
+              └→ expired                               └→ came back undelivered
 
 Cash:    awaiting confirmation → confirmed → packed → shipped → delivered
-              └→ cancelled                                 └→ came back undelivered
+              └→ cancelled                                  └→ came back undelivered
          paid online before it is packed: goes on as an online order
 
 Before "shipped", any order can be cancelled.
@@ -271,6 +271,13 @@ While somebody is paying a cash order online, it cannot be packed, because nobod
 
 Photos from customers are private, like packing photos.
 
+### A parcel that nobody took
+
+1. The courier brings the parcel back. The owner opens it and says for each item whether it is good or damaged, then marks the order as come back.
+2. In one step the good pieces go back on sale, the damaged ones are written off, the coupon is given back and the invoice is marked as cancelled. The stock history shows all of it.
+3. A cash order ends there, because nothing was paid. What was paid online goes back by itself, with the delivery charge.
+4. The customer gets an email either way.
+
 ### When things go wrong
 
 | Problem | What the store does |
@@ -296,13 +303,17 @@ Photos from customers are private, like packing photos.
 | A cash order is paid online after it was packed | The label already asks for cash, so the online payment is sent back |
 | Two staff members press the same button | The first press counts. The second is told that the order has changed |
 | A tracking number was typed wrongly | It can be corrected until the order is delivered |
+| Nobody takes the parcel | The pieces are checked and sold again or written off. What was paid online goes back |
+| The customer of a cash order does not type a UPI ID | The return shows where to type it, and there is one reminder by email. The days for the refund count from when the store has the ID |
+| The UPI ID does not work | The owner says so, and the customer is asked by email to type it again |
+| The owner types the same UPI reference for two refunds | The second is refused, because each payment has its own number |
 | Refund fails at Razorpay, at once or days later | It returns to the owner's list with its due date unchanged, and the owner gets an email |
 | Razorpay switches off notifications after 24 hours of failures | The 5-minute job still confirms orders, and the owner gets an email |
 
 ### Refunds
 
 - **Paid online:** sent through Razorpay to the original method. Razorpay says 5 to 7 working days. The order page shows the date it must be sent, the expected arrival and the bank reference. Razorpay tells the store when the bank has the money. If it says nothing, the store asks.
-- **Cash on delivery:** Razorpay cannot return money it never received. The customer gives a UPI ID, the owner pays it from their own UPI app and types in the reference. The UPI ID is stored encrypted and deleted 30 days later.
+- **Cash on delivery:** Razorpay cannot return money it never received. After the check the customer types a UPI ID on the order page. The owner opens it under Refunds, pays from their own UPI app and types in the 12 digits of that payment, which the customer then sees. The UPI ID is stored encrypted, only the owner can open it, and it is deleted 30 days after the refund.
 
 ## 7. Timed jobs
 
@@ -311,7 +322,7 @@ Work that must not be lost, such as an email or a refund, is saved in the jobs t
 | When | Job |
 |---|---|
 | Every minute | Ask Razorpay about each unpaid order 5 minutes after it was placed, then every 5 minutes, then when its time is up; the same for cash orders someone tried to pay online; remind of and cancel unconfirmed cash orders; free the pieces of closed orders; run waiting jobs |
-| Every hour | Warn of refunds near their due date, ask Razorpay where sent refunds are; complaints near their deadline |
+| Every hour | Warn of refunds near their due date, ask Razorpay where sent refunds are, remind customers who have not typed a UPI ID; complaints near their deadline |
 | Every night | Close old carts, delete unpaid orders after 90 days, delete expired codes and UPI IDs, low-stock email, compare the day's payments with Razorpay |
 
 The free plan allows 5 timers per account. This uses 2, and the code decides what is due.
@@ -384,8 +395,8 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 - [x] Admin order queue: pack, photograph, print label, dispatch
 - [x] Customer order page with tracking and packing photos, for guests too
 - [x] Cancel, return, inspection, refund with due date
-- [ ] Manual UPI refunds for cash orders
-- [ ] Undelivered cash orders back into stock
+- [x] Manual UPI refunds for cash orders
+- [x] Undelivered cash orders back into stock
 - [ ] Complaints with deadlines
 - [ ] Reviews from verified buyers, and return facts on the product page once there are enough orders
 - [ ] Customers, staff roles, reports and the change log

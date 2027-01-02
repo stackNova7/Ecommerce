@@ -6,14 +6,17 @@ import {
   mostPackingPhotos,
   orderGroups,
   photoKinds,
+  type CameBackInput,
   type OrderGroup,
   type PhotoKind,
   type ShipmentInput,
 } from '../../domain/packing.ts';
 import type { Db } from '../client.ts';
-import { orders, packingPhotos, shipments } from '../schema.ts';
+import { couponUses, orders, packingPhotos, shipments, stock, stockMovements } from '../schema.ts';
+import { cancelInvoice } from './invoices.ts';
 import { addJob } from './jobs.ts';
-import { findOrderByNumber, lockOrder, lockStock, move, type Order } from './orders.ts';
+import { giveAllBack } from './refunds.ts';
+import { cancelledKey, findOrderByNumber, lockOrder, lockStock, move, type Order } from './orders.ts';
 
 /* Finding orders */
 
@@ -269,5 +272,39 @@ export const markDelivered = (db: Db, number: string, userId: string) =>
       .update(shipments)
       .set({ deliveredAt: sql`now()` })
       .where(eq(shipments.orderId, order.id));
+    return 'done';
+  });
+
+/**
+ * Nobody took the parcel, and it is here again. Good pieces go back on sale, the invoice no longer
+ * counts, and what was paid online goes back by itself. Every line has to be looked at.
+ */
+export const markCameBack = (db: Db, number: string, { items }: CameBackInput, userId: string) =>
+  withOrder(db, number, ['shipped'], async (tx, order) => {
+    const { rows } = await tx.execute<{ id: string; sku: string; quantity: number }>(sql`
+      select v.id, v.sku, i.quantity::int from order_items i join variants v on v.id = i.variant_id
+      where i.order_id = ${order.id}`);
+    const lines = rows.map((line) => ({
+      ...line,
+      condition: items.find((item) => item.sku === line.sku)?.condition,
+    }));
+    if (lines.some((line) => !line.condition)) return 'changed';
+
+    await move(tx, order, 'came_back', 'came_back', { checkAt: order.checkAt }, userId);
+    await lockStock(tx, sql`select variant_id from order_items where order_id = ${order.id}`);
+    for (const { id, quantity, condition } of lines) {
+      const about = { variantId: id, orderId: order.id, userId };
+      await tx.insert(stockMovements).values({ ...about, change: quantity, reason: 'came_back' });
+      if (condition === 'good') {
+        await tx
+          .update(stock)
+          .set({ onHand: sql`${stock.onHand} + ${quantity}` })
+          .where(eq(stock.variantId, id));
+      } else await tx.insert(stockMovements).values({ ...about, change: -quantity, reason: 'damaged' });
+    }
+    await tx.delete(couponUses).where(eq(couponUses.orderId, order.id));
+    await cancelInvoice(tx, order.id);
+    await giveAllBack(tx, order.id, 'came_back');
+    await addJob(tx, cancelledKey(order.id), { type: 'cancelled_email', content: { orderId: order.id } });
     return 'done';
   });

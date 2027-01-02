@@ -14,10 +14,12 @@ import {
 } from '../db/queries/orders.ts';
 import { findPackingPhoto } from '../db/queries/packing.ts';
 import { askForReturn, readReturnable, readReturns } from '../db/queries/returns.ts';
+import { saveUpi } from '../db/queries/refunds.ts';
 import { PaymentResult } from '../domain/checkout-input.ts';
 import { fieldProblems } from '../domain/fields.ts';
 import type { OrderStatus } from '../domain/order.ts';
-import { returnDays, ReturnInput } from '../domain/returns.ts';
+import { returnDays, ReturnInput, UpiInput } from '../domain/returns.ts';
+import { lock } from '../services/locked-text.ts';
 import { findFor, openOrder, viewOrder, type Asker, type Found } from '../services/order-page.ts';
 import { checkOrder, switchToOnline } from '../services/payments.ts';
 import { openPrivatePhoto, planUpload } from '../services/photos.ts';
@@ -95,7 +97,7 @@ orders.get('/orders/:number/photos/:id', async (c) => {
     wanted && isPacked(order.status) ? findPackingPhoto(db, order.id, wanted) : null,
   );
 });
-const isPacked = (status: OrderStatus) => ['packed', 'shipped', 'delivered'].includes(status);
+const isPacked = (status: OrderStatus) => ['packed', 'shipped', 'delivered', 'came_back'].includes(status);
 
 /** Opens the photo that `find` names, when whoever asks may see the order. */
 const openPhoto = (
@@ -164,6 +166,20 @@ orders.post('/orders/:number/returns', async (c) => {
       case 'asked':
         return;
     }
+  });
+});
+
+/** Where the money goes when the order was paid in cash. It can be corrected until it is sent. */
+orders.put('/orders/:number/returns/:id/upi', async (c) => {
+  const input = UpiInput.safeParse(await body(c));
+  if (!input.success) return problem(c, 400, 'fields', {}, fieldProblems(input.error));
+  const wanted = idOf(c);
+  return change(c, c.req.param('number'), async (db, { order }) => {
+    const one = (await readReturns(db, order.id)).find((each) => each.id === wanted);
+    if (!one) return problem(c, 404, 'notFound');
+    const locked = await lock(input.data.upi, c.env.AUTH_SECRET, one.id);
+    if (!(await saveUpi(db, one.id, locked))) return problem(c, 409, 'refundChanged');
+    return;
   });
 });
 
