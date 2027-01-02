@@ -1,0 +1,63 @@
+---
+import '../../../components/reviews/reviews.css';
+import { ReviewItem } from '../../../components/reviews/ReviewItem.tsx';
+import { withDb } from '../../../db/client.ts';
+import { findProduct } from '../../../db/queries/catalogue.ts';
+import { listReviews } from '../../../db/queries/reviews.ts';
+import { t } from '../../../i18n/index.ts';
+import Store from '../../../layouts/Store.astro';
+import { settings } from '../../../server.ts';
+
+const slug = Astro.params.slug!;
+const onPage = 20;
+const page = Math.min(500, Math.max(1, Number.parseInt(Astro.url.searchParams.get('page') ?? '1') || 1));
+const found = await withDb(settings.DB_CACHED, async (db) => {
+  const product = await findProduct(db, slug);
+  // One more than is shown says whether there is another page.
+  return product && { product, list: await listReviews(db, slug, onPage + 1, (page - 1) * onPage) };
+});
+if (!found) return Astro.rewrite('/404');
+const { product, list } = found;
+---
+
+<Store title={t('reviews.pageTitle', { product: product.name })}>
+  <div class="wrap page">
+    <h1>{t('reviews.pageTitle', { product: product.name })}</h1>
+    <p class="soft lead">{t('reviews.rule')}</p>
+    {list.length ? (
+      <ul class="reviews">
+        {list.slice(0, onPage).map((review) => (
+          <ReviewItem review={review} />
+        ))}
+      </ul>
+    ) : (
+      <p>{t('reviews.none')}</p>
+    )}
+    <nav aria-label={t('reviews.pages')}>
+      {page > 1 && <a href={`?page=${page - 1}`}>{t('reviews.newer')}</a>}
+      {list.length > onPage && <a href={`?page=${page + 1}`}>{t('reviews.older')}</a>}
+      <a href={`/p/${slug}`}>{t('reviews.toProduct')}</a>
+    </nav>
+  </div>
+</Store>
+
+<style>
+  h1 {
+    max-width: 20ch;
+  }
+  .lead {
+    max-width: 62ch;
+    margin-block: 14px 36px;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 28px;
+    margin-top: 24px;
+  }
+  nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+</style>

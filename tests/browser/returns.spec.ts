@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { checkLayout, makeSignInOlder, openAsOwner, signIn } from './helpers.ts';
-import { buy, change, emailFor, makeRoom, news } from './ordering.ts';
+import { arrive, buy, emailFor, makeRoom, news } from './ordering.ts';
 
 const problems: string[] = [];
 test.beforeEach(async ({ page }) => {
@@ -10,15 +10,6 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(problems).toEqual([]));
 
-/** The parcel's way to the door has its own test. */
-async function arrive(number: string) {
-  await change(`update orders set status = 'delivered' where number = $1`, number);
-  await change(
-    `insert into shipments (order_id, courier, delivered_at)
-     select id, 'India Post', now() from orders where number = $1`,
-    number,
-  );
-}
 const part = (page: Page, name: string) => page.getByRole('region', { name });
 
 test('a paid order is cancelled, and its page says when the money comes back', async ({ page }, info) => {

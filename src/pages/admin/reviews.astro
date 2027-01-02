@@ -1,0 +1,49 @@
+---
+import '../../components/admin/orders.css';
+import { openAdmin } from '../../auth/admin-page.ts';
+import ReviewDesk from '../../components/admin/ReviewDesk.tsx';
+import { withDb } from '../../db/client.ts';
+import { countReviews, listStaffReviews } from '../../db/queries/reviews.ts';
+import { reviewGroups } from '../../domain/review.ts';
+import { t } from '../../i18n/index.ts';
+import Admin from '../../layouts/Admin.astro';
+import { settings } from '../../server.ts';
+
+const viewer = await openAdmin(Astro, 'owner', 'support');
+if (viewer instanceof Response) return viewer;
+const wanted = Astro.url.searchParams.get('group');
+const group = reviewGroups.find((name) => name === wanted) ?? 'all';
+const onPage = 30;
+const page = Math.max(1, Number.parseInt(Astro.url.searchParams.get('page') ?? '1') || 1);
+const { rows, counts } = await withDb(settings.DB, async (db) => ({
+  rows: await listStaffReviews(db, group, onPage + 1, (page - 1) * onPage),
+  counts: await countReviews(db),
+}));
+---
+
+<Admin title={t('admin.reviews')} role={viewer.role}>
+  <div class="queue groups">
+    <nav aria-label={t('staffReviews.groups')}>
+      {reviewGroups.map((name) => (
+        <a href={`?group=${name}`} aria-current={name === group ? 'page' : undefined}>
+          {t(`staffReviews.group.${name}`)} <span class="numbers">{counts[name]}</span>
+        </a>
+      ))}
+    </nav>
+  </div>
+  {rows.length ? (
+    <ReviewDesk client:only="react" first={rows.slice(0, onPage)} isOwner={viewer.role === 'owner'}>
+      <p slot="fallback" class="soft">
+        {t('order.loading')}
+      </p>
+    </ReviewDesk>
+  ) : (
+    <p class="soft">{t('staffReviews.none')}</p>
+  )}
+  <div class="queue">
+    <nav aria-label={t('reviews.pages')}>
+      {page > 1 && <a href={`?group=${group}&page=${page - 1}`}>{t('reviews.newer')}</a>}
+      {rows.length > onPage && <a href={`?group=${group}&page=${page + 1}`}>{t('reviews.older')}</a>}
+    </nav>
+  </div>
+</Admin>

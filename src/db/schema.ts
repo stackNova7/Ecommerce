@@ -19,6 +19,7 @@ import { complaintStatuses, complaintTopics } from '../domain/complaint.ts';
 import type { CreditNoteContent, InvoiceContent } from '../domain/invoice.ts';
 import { orderReasons, orderStatuses, payMethods, refundReasons } from '../domain/order.ts';
 import { photoKinds } from '../domain/packing.ts';
+import { hideReasons } from '../domain/review.ts';
 import { conditions, refundMethods, returnReasons, returnStatuses } from '../domain/returns.ts';
 
 // Money is always a whole number of paise.
@@ -806,6 +807,45 @@ export const counters = pgTable('counters', {
   /** The last one that was given out. */
   value: integer('value').notNull(),
 });
+
+/* Reviews */
+
+/** Only from people who bought it here. */
+export const reviews = pgTable(
+  'reviews',
+  {
+    id: id(),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variants.id),
+    /** The order that shows that they bought it. */
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    /** Of that order, and never shown. One person has one review of a product. */
+    email: text('email').notNull(),
+    /** What the buyer wants to be called. */
+    name: text('name').notNull(),
+    rating: smallint('rating').notNull(),
+    text: text('text'),
+    writtenAt: time('written_at').notNull().defaultNow(),
+    /** What the store says to it, for everyone to read. */
+    reply: text('reply'),
+    hiddenAt: time('hidden_at'),
+    hiddenReason: text('hidden_reason', { enum: hideReasons }),
+    ...stamps,
+  },
+  (t) => [
+    uniqueIndex('reviews_once').on(t.productId, t.email),
+    index('reviews_product').on(t.productId, t.writtenAt),
+    index('reviews_written').on(t.writtenAt),
+    check('reviews_rating', sql`${t.rating} between 1 and 5`),
+    check('reviews_hidden', sql`(${t.hiddenAt} is null) = (${t.hiddenReason} is null)`),
+  ],
+);
 
 /* Complaints */
 

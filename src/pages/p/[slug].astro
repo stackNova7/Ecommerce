@@ -2,12 +2,14 @@
 import AddToCart from '../../components/AddToCart.astro';
 import PincodeForm from '../../components/PincodeForm.astro';
 import PriceHistory from '../../components/PriceHistory.astro';
+import Opinion from '../../components/reviews/Opinion.astro';
 import SaveButton from '../../components/SaveButton.astro';
 import StockAlert from '../../components/StockAlert.astro';
 import WhatsApp from '../../components/WhatsApp.astro';
 import { withDb } from '../../db/client.ts';
 import { findProduct } from '../../db/queries/catalogue.ts';
 import { readDelivery } from '../../db/queries/delivery.ts';
+import { listReviews, readOpinion } from '../../db/queries/reviews.ts';
 import { cashFor, cashText } from '../../domain/cash.ts';
 import { lowestCharge } from '../../domain/delivery.ts';
 import { formatRupees } from '../../domain/money.ts';
@@ -15,6 +17,7 @@ import { optionGroups } from '../../domain/options.ts';
 import { pictureSizes, pictureUrl } from '../../domain/pictures.ts';
 import { lowestPrice } from '../../domain/price-history.ts';
 import { priceWithDelivery } from '../../domain/price.ts';
+import { ratingOf, returnFactsText } from '../../domain/review.ts';
 import { stockText } from '../../domain/stock-text.ts';
 import { t } from '../../i18n/index.ts';
 import Store from '../../layouts/Store.astro';
@@ -23,11 +26,20 @@ import { settings } from '../../server.ts';
 const slug = Astro.params.slug ?? '';
 const found = await withDb(settings.DB_CACHED, async (db) => {
   const product = await findProduct(db, slug);
-  return product && { product, ...(await readDelivery(db)) };
+  return (
+    product && {
+      product,
+      ...(await readDelivery(db)),
+      ...(await readOpinion(db, slug)),
+      newest: await listReviews(db, slug, 5),
+    }
+  );
 });
 if (!found) return Astro.rewrite('/404');
 
-const { product, zones, cash } = found;
+const { product, zones, cash, ratings, newest } = found;
+const rating = ratingOf(ratings);
+const cameBack = returnFactsText(found.facts);
 const cloud = settings.CLOUDINARY_CLOUD;
 const wanted = Astro.url.searchParams.get('v');
 const chosen = product.versions.find((version) => version.sku === wanted) ?? product.versions[0]!;
@@ -74,6 +86,9 @@ const facts = {
     availability: `https://schema.org/${version.stock.kind === 'sold_out' ? 'OutOfStock' : 'InStock'}`,
     url: new URL(`/p/${product.slug}?v=${version.sku}`, settings.SITE_URL).href,
   })),
+  ...(rating && {
+    aggregateRating: { '@type': 'AggregateRating', ratingValue: rating.average, reviewCount: rating.count },
+  }),
 };
 ---
 
@@ -127,6 +142,12 @@ const facts = {
         {product.department.name}
       </a>
       <h1>{product.name}</h1>
+      {rating && (
+        <a class="rating" href="#reviews">
+          {t('reviews.average', { average: rating.average })},{' '}
+          {rating.count === 1 ? t('reviews.countOne') : t('reviews.count', { count: rating.count })}
+        </a>
+      )}
       <p class="soft lead">{product.description}</p>
 
       {groups.map(({ name, values }) => (
@@ -204,6 +225,7 @@ const facts = {
         </li>
         <li>{t('product.origin', { country: product.countryOfOrigin })}</li>
         {product.isReturnable && <li>{t('product.returns')}</li>}
+        {cameBack && <li>{cameBack}</li>}
       </ul>
       <WhatsApp product={product.name} path={`/p/${product.slug}`} />
     </div>
@@ -214,6 +236,10 @@ const facts = {
     {product.versions.map((version) => (
       <PriceHistory sku={version.sku} periods={version.history} hidden={version.sku !== chosen.sku} />
     ))}
+  </section>
+  <section class="wrap page past" id="reviews" aria-labelledby="reviews-title">
+    <h2 id="reviews-title">{t('reviews.title')}</h2>
+    <Opinion {...{ slug, ratings }} list={newest} />
   </section>
   <script is:inline type="application/json" id="versions" set:html={json(versions)} />
   <script is:inline type="application/ld+json" set:html={json(facts)} />
@@ -411,6 +437,13 @@ const facts = {
     align-items: center;
     min-height: 44px;
     text-decoration: none;
+  }
+  .rating {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    text-underline-offset: 5px;
+    text-decoration-thickness: 1px;
   }
   .department:hover {
     color: var(--ink);

@@ -309,6 +309,13 @@ export default function OrderScreen({ first, ended, isLaptop }: Props) {
         <ReturnCard key={one.id} one={one} number={order.number} update={setOrder} />
       ))}
       <Parcel order={order} />
+      {status === 'delivered' && (
+        <p>
+          <a className="more" href={`/orders/${order.number}/review`}>
+            {t('order.review')}
+          </a>
+        </p>
+      )}
       {order.returnable && (
         <p>
           <a className="more" href={`/orders/${order.number}/return`}>

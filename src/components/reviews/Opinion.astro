@@ -1,0 +1,107 @@
+---
+import './reviews.css';
+import type { Review } from '../../db/queries/reviews.ts';
+import { ratingOf, type Ratings } from '../../domain/review.ts';
+import { t } from '../../i18n/index.ts';
+import { ReviewItem } from './ReviewItem.tsx';
+import { Stars } from './Stars.tsx';
+
+/** The reviews on a product page: what they come to, and the newest ones. */
+type Props = { slug: string; ratings: Ratings; list: Review[] };
+const { slug, ratings, list } = Astro.props;
+const rating = ratingOf(ratings);
+const most = Math.max(1, ...ratings);
+---
+
+{rating ? (
+  <div class="opinion">
+    <div class="sum">
+      <p class="average numbers">{t('reviews.average', { average: rating.average })}</p>
+      <Stars count={rating.average} />
+      <table class="numbers">
+        <caption class="only-readers">{t('reviews.table')}</caption>
+        <tbody>
+          {ratings
+            .map((count, index) => ({ count, stars: index + 1 }))
+            .reverse()
+            .map(({ count, stars }) => (
+              <tr>
+                <th scope="row">{stars === 1 ? t('reviews.rowOne') : t('reviews.row', { stars })}</th>
+                <td>
+                  <i style={`--share: ${(count * 100) / most}%`} />
+                </td>
+                <td>{count}</td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+      <p class="soft small">{t('reviews.rule')}</p>
+    </div>
+    <div>
+      <ul class="reviews">
+        {list.map((review) => (
+          <ReviewItem review={review} />
+        ))}
+      </ul>
+      {rating.count > list.length && (
+        <a class="all" href={`/p/${slug}/reviews`}>
+          {t('reviews.all', { count: rating.count })}
+        </a>
+      )}
+    </div>
+  </div>
+) : (
+  <p class="soft">{t('reviews.none')}</p>
+)}
+
+<style>
+  .opinion {
+    display: grid;
+    grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+    gap: 32px clamp(32px, 6vw, 96px);
+    align-items: start;
+  }
+  .sum {
+    display: grid;
+    gap: 14px;
+  }
+  .average {
+    font-size: 30px;
+    line-height: 1.1;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
+  }
+  th {
+    width: 1%;
+    padding: 4px 14px 4px 0;
+    font-weight: 400;
+    text-align: left;
+    white-space: nowrap;
+    color: var(--ink-soft);
+  }
+  td:last-child {
+    width: 1%;
+    padding-left: 14px;
+    text-align: right;
+  }
+  i {
+    display: block;
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(var(--ink), var(--ink)) no-repeat left / var(--share) 100% var(--line);
+  }
+  .all {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-top: 12px;
+  }
+  @media (max-width: 900px) {
+    .opinion {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

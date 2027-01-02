@@ -166,7 +166,7 @@ Money is a whole number of paise. Times are stored in UTC and shown in Indian ti
 | shipments | order (one parcel each), courier, tracking number, link to the courier's page, sent, delivered |
 | packing_photos | order, kind (open, sealed), Cloudinary id, who took it |
 | returns, return_items, return_events | order, reason, the customer's words and photos, status, answer, courier; item, quantity, condition, money back; new status, when, which staff member |
-| reviews | product, order item, rating, text, status |
+| reviews | product, version and order that were bought, email, name to show, rating, text, the store's answer, hidden and why. One per person and product |
 | complaints, complaint_messages | number, customer, order, topic, answer by, solve by, when both happened; every message of both sides |
 | jobs | type, content, run at, attempts, last error, unique key |
 | dev_razorpay | Laptop only: what the stand-in for Razorpay remembers |
@@ -287,6 +287,14 @@ Photos from customers are private, like packing photos.
 5. Staff mark a complaint as solved with their last answer. If the customer writes again, it is open again, with at least seven days to solve it.
 6. Nobody can answer before they have read the newest message, and no message can be changed afterwards.
 
+### Reviews and return facts
+
+1. Once an order has arrived, its page links to "Write a review", for guests with the emailed link too. Nobody else can write one.
+2. Buyers choose the name that is shown. The form starts with the first name. Their email is never shown.
+3. A review is shown at once, good or bad. Buying the product again changes the same review and does not add a second one.
+4. Staff can answer for everyone to read. Only the owner can hide a review, and only for an insult, personal details, something off topic or an advert. Bad ratings are not a reason. The buyer gets an email with the reason and can change the text, and the owner then looks at it again.
+5. The product page says how often a product comes back and mostly why, such as "4 in 100 came back, mostly because it was smaller than expected." It counts pieces that can no longer be sent back, and says nothing before 30 of them are sold. A reason is named only when it is behind more than half of at least three returns.
+
 ### When things go wrong
 
 | Problem | What the store does |
@@ -351,7 +359,8 @@ The free plan allows 5 timers per account. This uses 2, and the code decides wha
 | Orders | list, read, packing photo, cancel, start return with photos, confirm cash order, pay it online instead, send its email again, invoice | Owner of the order, or a guest with an emailed code or link |
 | Account | addresses, wishlist, export data, delete account | User |
 | Complaints | create, read, write again | Signed-in customer |
-| Admin | products, stock, orders, packing photos, shipments, returns, refunds, coupons, delivery zones, business, customers, reports, staff, settings, log | Staff, by role |
+| Reviews | write, change, delete | Owner of an order that has arrived, or a guest with its emailed link |
+| Admin | products, stock, orders, packing photos, shipments, returns, refunds, coupons, delivery zones, reviews, business, customers, reports, staff, settings, log | Staff, by role |
 
 Every input is checked against a Zod schema. Errors return a short code and a message written for the shopper.
 
@@ -359,7 +368,7 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 |---|---|
 | Owner | Everything |
 | Packer | See orders that are to be packed or on their way, find one by its number, add photos, mark packed and shipped. No emails, refunds, price changes or customer lists |
-| Support | Find and read orders, handle returns and complaints. Cannot pack, cancel orders, send refunds or change prices |
+| Support | Find and read orders, handle returns and complaints, answer reviews. Cannot pack, hide reviews, cancel orders, send refunds or change prices |
 
 ## 9. Stages in detail
 
@@ -408,7 +417,7 @@ Every input is checked against a Zod schema. Errors return a short code and a me
 - [x] Manual UPI refunds for cash orders
 - [x] Undelivered cash orders back into stock
 - [x] Complaints with deadlines
-- [ ] Reviews from verified buyers, and return facts on the product page once there are enough orders
+- [x] Reviews from verified buyers, and return facts on the product page once there are enough orders
 - [ ] Customers, staff roles, reports and the change log
 
 **Done when:** one online order and one cash order each go from purchase to refund through the screens only, and stock and money add up at the end.

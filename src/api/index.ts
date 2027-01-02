@@ -18,6 +18,7 @@ import { laptopRazorpay } from './laptop-razorpay.ts';
 import { login } from './login.ts';
 import { orders } from './orders.ts';
 import { razorpayNotifications } from './razorpay.ts';
+import { adminReviews, reviews } from './reviews.ts';
 import { shopper } from './shopper.ts';
 import type { ApiEnv } from './types.ts';
 
@@ -50,6 +51,7 @@ api.get('/delivery/zones', async (c) => {
 api.route('/', shopper);
 api.route('/', checkout);
 api.route('/', orders);
+api.route('/', reviews);
 api.route('/complaints', complaints);
 api.route('/cart', cart);
 api.route('/login', login);
@@ -66,6 +68,7 @@ api.route('/admin', adminBusiness);
 api.route('/admin', adminOrders);
 api.route('/admin', adminReturns);
 api.route('/admin', adminComplaints);
+api.route('/admin', adminReviews);
 api.route('/photos', laptopPhotos);
 
 api.all('*', (c) => problem(c, 404, 'notFoundTitle'));

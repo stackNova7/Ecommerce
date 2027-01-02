@@ -38,7 +38,7 @@ const newPhotos = { max: 20, minutes: 24 * 60 };
 /** What the customer does with an order after placing it. */
 export const orders = new Hono<ApiEnv>();
 
-async function askerOf(c: Context<ApiEnv>, db: Db): Promise<Asker> {
+export async function askerOf(c: Context<ApiEnv>, db: Db): Promise<Asker> {
   const { holder, viewer } = await visitorFrom(c, db);
   const visitor = viewer ? { userId: viewer.id, email: viewer.email } : (holder as Visitor | null);
   return { visitor, link: linkFrom(c.req.raw.headers) };

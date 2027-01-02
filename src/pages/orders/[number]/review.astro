@@ -1,0 +1,60 @@
+---
+import { openShopperOrder } from '../../../auth/shopper-order.ts';
+import ReviewForms from '../../../components/reviews/ReviewForms.tsx';
+import { readReviewable } from '../../../db/queries/reviews.ts';
+import { pictureUrl } from '../../../domain/pictures.ts';
+import { firstName } from '../../../domain/review.ts';
+import { t } from '../../../i18n/index.ts';
+import Store from '../../../layouts/Store.astro';
+import { settings } from '../../../server.ts';
+
+const found = await openShopperOrder(Astro, async (db, { order }) => ({
+  items: await readReviewable(db, order),
+  name: firstName(order.address.name),
+}));
+if (found instanceof Response) return found;
+const { number, data } = found;
+const first = data.items.map((item) => ({
+  ...item,
+  picture: item.picture && {
+    ...item.picture,
+    source: pictureUrl(item.picture.source, 400, settings.CLOUDINARY_CLOUD),
+  },
+}));
+---
+
+<Store title={t('review.title')}>
+  <div class="wrap page">
+    <h1>{t('review.title')}</h1>
+    {first.length ? (
+      <>
+        <p class="soft lead">{t('review.lead')}</p>
+        <ReviewForms client:only="react" {...{ number, first }} name={data.name}>
+          <p slot="fallback" class="soft">
+            {t('order.loading')}
+          </p>
+        </ReviewForms>
+      </>
+    ) : (
+      <p class="lead">{t('review.nothing')}</p>
+    )}
+    <p class="more">
+      <a href={`/orders/${number}`}>{t('return.backToOrder')}</a>
+    </p>
+  </div>
+</Store>
+
+<style>
+  .lead {
+    max-width: 62ch;
+    margin-block: 14px 36px;
+  }
+  .more {
+    margin-top: 36px;
+  }
+  .more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+</style>

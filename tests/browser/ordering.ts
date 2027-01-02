@@ -21,6 +21,16 @@ export async function makeRoom() {
     where variant_id = (select id from variants where sku = 'MUG-STN-2')`);
 }
 
+/** The parcel's way to the door has its own test. */
+export async function arrive(number: string) {
+  await change(`update orders set status = 'delivered' where number = $1`, number);
+  await change(
+    `insert into shipments (order_id, courier, delivered_at)
+     select id, 'India Post', now() from orders where number = $1`,
+    number,
+  );
+}
+
 /** The link in the newest email about an order. */
 export async function linkFor(page: Page, number: string) {
   const inbox = await page.context().newPage();

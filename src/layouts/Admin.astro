@@ -10,7 +10,12 @@ const pages: [path: string, text: TextKey][] = [
   ['/admin/orders', 'admin.orders'],
   ...(role !== 'packer' ? ([['/admin/returns', 'admin.returns']] as [string, TextKey][]) : []),
   ...(role === 'owner' ? ([['/admin/refunds', 'admin.refunds']] as [string, TextKey][]) : []),
-  ...(role !== 'packer' ? ([['/admin/complaints', 'admin.complaints']] as [string, TextKey][]) : []),
+  ...(role !== 'packer'
+    ? ([
+        ['/admin/complaints', 'admin.complaints'],
+        ['/admin/reviews', 'admin.reviews'],
+      ] as [string, TextKey][])
+    : []),
   ['/admin', 'admin.products'],
   ...(role === 'owner'
     ? ([
